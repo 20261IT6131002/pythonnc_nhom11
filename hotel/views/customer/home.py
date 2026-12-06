@@ -3,11 +3,12 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
 
 
 class CustomerHomeMixin:
     def show_home(self):
+        self._remember_page('home')
         self._clear()
         hero = tk.Frame(self.content, bg=DEEP, height=430)
         hero.pack(fill='x')
@@ -57,7 +58,10 @@ class CustomerHomeMixin:
             cell = tk.Frame(card, bg=WHITE)
             cell.pack(side='left', fill='x', expand=True, padx=(0, 18))
             text(cell, label, 9, '#4b5c6d', WHITE, 'bold').pack(anchor='w', pady=(0, 8))
-            ttk.Entry(cell, textvariable=variable, width=width).pack(fill='x', ipady=7)
+            if variable in (self.start, self.end):
+                date_entry(cell, variable, width).pack(fill='x')
+            else:
+                ttk.Entry(cell, textvariable=variable, width=width).pack(fill='x', ipady=7)
         if include_type:
             choices = ['Tất cả'] + [t['name'] for t in self.c.public_types()]
             if self.type_name.get() not in choices:

@@ -7,18 +7,98 @@ from hotel.repositories.catalog import HotelRepository
 from hotel.services import business, catalog, chatbot, pdf_service
 from hotel.services.security import verify_password
 from hotel.controllers.utils import vnd
+from hotel.models.rooms import Amenity, RoomImage, RoomRate
 
 
 class RoomsControllerMixin:
+    def save_amenity(self, name, description='', amenity_id=None):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            return catalog.save_amenity(db, actor, name, description, amenity_id)
+
+    def delete_amenity(self, amenity_id):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            catalog.delete_amenity(db, actor, amenity_id)
+
+    def save_room_image(self, room_type_id, image_url, caption='', image_id=None):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            return catalog.save_room_image(db, actor, room_type_id, image_url, caption, image_id)
+
+    def delete_room_image(self, image_id):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            catalog.delete_room_image(db, actor, image_id)
+
+    def save_room_rate(self, room_type_id, start_date, end_date, price, rate_kind='season', rate_id=None):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            return catalog.save_room_rate(db, actor, room_type_id, start_date, end_date,
+                                          price, rate_kind, rate_id)
+
+    def room_rates(self, room_type_id):
+        with self._session() as db:
+            self._require_staff(db, admin=True)
+            rows = db.scalars(select(RoomRate).where(
+                RoomRate.room_type_id == int(room_type_id)).order_by(
+                    RoomRate.start_date, RoomRate.rate_kind)).all()
+            return [{'id': row.id, 'start_date': str(row.start_date),
+                     'end_date': str(row.end_date), 'price': str(row.nightly_price),
+                     'rate_kind': row.rate_kind} for row in rows]
+
+    def delete_room_rate(self, rate_id):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            catalog.delete_room_rate(db, actor, rate_id)
+
+    def room_images(self, room_type_id):
+        with self._session() as db:
+            self._require_staff(db, admin=True)
+            rows = db.scalars(select(RoomImage).where(
+                RoomImage.room_type_id == int(room_type_id)).order_by(
+                    RoomImage.sort_order, RoomImage.id)).all()
+            return [{'id': row.id, 'image_url': row.image_url, 'caption': row.caption}
+                    for row in rows]
+
+    def amenity_options(self):
+        with self._session() as db:
+            self._require_staff(db)
+            return [{'id': row.id, 'name': row.name} for row in
+                    db.scalars(select(Amenity).order_by(Amenity.name)).all()]
+
+    def room_type_amenities(self, room_type_id):
+        with self._session() as db:
+            self._require_staff(db, admin=True)
+            room_type = self._must(db, RoomType, room_type_id)
+            selected = {row.id for row in room_type.amenities}
+            return [{'id': row.id, 'name': row.name, 'description': row.description,
+                     'selected': row.id in selected} for row in
+                    db.scalars(select(Amenity).order_by(Amenity.name)).all()]
+
+    def set_room_type_amenities(self, room_type_id, amenity_ids):
+        with self._session() as db:
+            actor = self._require_staff(db, admin=True)
+            room_type = self._must(db, RoomType, room_type_id)
+            ids = {int(value) for value in amenity_ids}
+            rows = db.scalars(select(Amenity).where(Amenity.id.in_(ids))).all() if ids else []
+            if len(rows) != len(ids):
+                raise ValueError('Một tiện nghi được chọn không còn tồn tại.')
+            room_type.amenities = rows
+            catalog.log_event(db, actor, 'room_type.amenities', room_type.name)
+            db.commit()
+
     def save_type(self, values, row_id=None):
         with self._session() as db:
             actor = self._require_staff(db, admin=True)
             if row_id:
                 catalog.edit_type(db, actor, self._must(db, RoomType, row_id),
-                                  values['capacity'], values['price'], values.get('description', ''))
+                                  values['capacity'], values['price'], values.get('description', ''),
+                                  values.get('area_sqm', '0'))
             else:
                 catalog.add_type(db, actor, values['name'], values['capacity'],
-                                 values['price'], values.get('description', ''))
+                                 values['price'], values.get('description', ''),
+                                 values.get('area_sqm', '0'))
 
     def save_room(self, values, row_id=None):
         with self._session() as db:
@@ -34,12 +114,62 @@ class RoomsControllerMixin:
             actor = self._require_staff(db, admin=True)
             catalog.toggle_room(db, actor, self._must(db, Room, row_id))
 
-    def available(self, checkin, checkout, guests=1, room_type_id=None):
+    def available(self, checkin, checkout, guests=1, room_type_id=None,
+                  amenity_id=None, min_price=None, max_price=None):
         start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)
         guests = catalog.positive_int(guests, 1, 30)
         with self._session() as db:
-            return [{'id': x.id, 'number': x.number, 'type': x.room_type.name,
+            nights = (end - start).days
+            result = []
+            for x in business.find_rooms(db, start, end, guests=guests,
+                                         room_type_id=room_type_id, amenity_id=amenity_id):
+                image = db.scalar(select(RoomImage.image_url).where(
+                    RoomImage.room_type_id == x.room_type_id).order_by(
+                        RoomImage.sort_order, RoomImage.id).limit(1))
+                average_price = business.booking_total_price(db, x.room_type, start, end) / nights
+                minimum = catalog.money(min_price) if str(min_price or '').strip() else None
+                maximum = catalog.money(max_price) if str(max_price or '').strip() else None
+                if minimum is not None and average_price < minimum:
+                    continue
+                if maximum is not None and average_price > maximum:
+                    continue
+                result.append({'id': x.id, 'number': x.number, 'type': x.room_type.name,
                      'floor': x.floor, 'description': x.room_type.description,
-                     'capacity': x.room_type.capacity, 'price': vnd(x.room_type.nightly_price)}
-                    for x in business.find_rooms(db, start, end, guests=guests,
-                                                  room_type_id=room_type_id)]
+                     'capacity': x.room_type.capacity,
+                     'area_sqm': str(x.room_type.area_sqm or 0),
+                     'amenities': [amenity.name for amenity in x.room_type.amenities],
+                     'image_path': image,
+                     'nightly_price': average_price,
+                     'price': vnd(average_price)})
+            return result
+
+    def room_map(self, on_date=None):
+        day = date.fromisoformat(on_date) if on_date else date.today()
+        with self._session() as db:
+            self._require_staff(db)
+            rooms = HotelRepository(db).rooms()
+            bookings = db.scalars(select(Booking).where(
+                business.active_booking_clause(), Booking.checkin_date <= day,
+                Booking.checkout_date > day)).all()
+            by_room = {}
+            for booking in bookings:
+                assigned = [item.room_id for item in booking.room_assignments] or [booking.room_id]
+                for room_id in assigned:
+                    by_room.setdefault(room_id, []).append(booking)
+            result = []
+            for room in rooms:
+                booking = next(iter(by_room.get(room.id, [])), None)
+                status = ('inactive' if not room.active else
+                          'occupied' if booking and booking.status == 'checked_in' else
+                          'reserved' if booking else 'available')
+                image = db.scalar(select(RoomImage.image_url).where(
+                    RoomImage.room_type_id == room.room_type_id).order_by(
+                        RoomImage.sort_order, RoomImage.id).limit(1))
+                result.append({'id': room.id, 'number': room.number,
+                    'type': room.room_type.name, 'floor': room.floor,
+                    'capacity': room.room_type.capacity,
+                    'area_sqm': str(room.room_type.area_sqm or 0),
+                    'image_path': image, 'status': status,
+                    'booking_code': booking.code if booking else '',
+                    'customer': booking.customer.full_name if booking else ''})
+            return result

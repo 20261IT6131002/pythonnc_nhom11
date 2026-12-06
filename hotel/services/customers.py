@@ -77,7 +77,9 @@ def save_booking_guest(db, booking, values, actor_id, guest_id=None):
     if guest_id is not None and guest is None:
         raise ValueError('Người lưu trú không thuộc đơn đặt phòng này.')
     if guest is None:
-        if len(rows) >= min(booking.guests, booking.room.room_type.capacity):
+        capacity = sum(item.room.room_type.capacity for item in booking.room_assignments) \
+            if booking.room_assignments else booking.room.room_type.capacity
+        if len(rows) >= min(booking.guests, capacity):
             raise ValueError('Danh sách người lưu trú đã đủ số khách của đơn đặt phòng.')
         guest = BookingGuest(booking_id=booking.id)
         db.add(guest)

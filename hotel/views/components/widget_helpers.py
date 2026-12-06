@@ -1,7 +1,71 @@
 from __future__ import annotations
 
 import tkinter as tk
+import calendar
+from datetime import date
 from tkinter import messagebox, ttk
+
+
+def date_entry(parent, variable, width=16):
+    """Read-only date field with an in-app calendar picker (YYYY-MM-DD)."""
+    holder = ttk.Frame(parent)
+    entry = ttk.Entry(holder, textvariable=variable, width=width, state='readonly')
+    entry.pack(side='left', fill='x', expand=True)
+
+    def open_picker():
+        try:
+            current = date.fromisoformat(variable.get())
+        except (ValueError, TypeError):
+            current = date.today()
+        year, month = current.year, current.month
+        popup = tk.Toplevel(parent.winfo_toplevel())
+        popup.title('Chọn ngày')
+        popup.transient(parent.winfo_toplevel())
+        popup.resizable(False, False)
+        panel = ttk.Frame(popup, padding=12)
+        panel.pack(fill='both', expand=True)
+        heading = ttk.Frame(panel)
+        heading.pack(fill='x', pady=(0, 8))
+        title = ttk.Label(heading, anchor='center')
+        title.pack(side='left', fill='x', expand=True)
+        grid = ttk.Frame(panel)
+        grid.pack()
+
+        def draw():
+            title.configure(text=f'{calendar.month_name[month]} {year}')
+            for child in grid.winfo_children():
+                child.destroy()
+            for col, name in enumerate(('T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN')):
+                ttk.Label(grid, text=name, width=4, anchor='center').grid(row=0, column=col, pady=3)
+            for row, week in enumerate(calendar.monthcalendar(year, month), 1):
+                for col, number in enumerate(week):
+                    if number:
+                        ttk.Button(grid, text=str(number), width=3,
+                            command=lambda day=number: choose(day)).grid(row=row, column=col, padx=1, pady=1)
+
+        def choose(day):
+            variable.set(date(year, month, day).isoformat())
+            popup.destroy()
+
+        def shift(amount):
+            nonlocal year, month
+            year, month = (year + (month - 1 + amount) // 12,
+                           (month - 1 + amount) % 12 + 1)
+            draw()
+
+        ttk.Button(heading, text='‹', width=3, command=lambda: shift(-1)).pack(side='left')
+        ttk.Button(heading, text='›', width=3, command=lambda: shift(1)).pack(side='right')
+        ttk.Button(panel, text='Hôm nay', command=lambda: (variable.set(date.today().isoformat()), popup.destroy())).pack(fill='x', pady=(8, 0))
+        draw()
+        popup.grab_set()
+        popup.update_idletasks()
+        x = parent.winfo_toplevel().winfo_rootx() + 40
+        y = parent.winfo_toplevel().winfo_rooty() + 40
+        popup.geometry(f'+{x}+{y}')
+
+    ttk.Button(holder, text='📅', width=3, command=open_picker).pack(side='left', padx=(4, 0))
+    ttk.Button(holder, text='×', width=2, command=lambda: variable.set('')).pack(side='left', padx=(2, 0))
+    return holder
 
 
 def form_dialog(parent, title, fields):
@@ -24,9 +88,13 @@ def form_dialog(parent, title, fields):
         ttk.Label(panel, text=label).grid(row=i, column=0, sticky='w', padx=(0, 12), pady=6)
         v = tk.StringVar(value=str(default))
         vars_[key] = v
+        date_field = key in {'checkin', 'checkout', 'birth_date', 'starts_on', 'ends_on', 'scheduled_date',
+                             'start_date', 'end_date', 'date_from', 'date_to'}
         if choices is not None:
             widget = ttk.Combobox(panel, textvariable=v, values=choices,
                                   state='readonly', width=35)
+        elif date_field:
+            widget = date_entry(panel, v, 32)
         else:
             widget = ttk.Entry(panel, textvariable=v, show='•' if secret else '', width=38)
         widget.grid(row=i, column=1, sticky='ew', pady=6)

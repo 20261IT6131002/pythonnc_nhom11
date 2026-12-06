@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from sqlalchemy import select
-from hotel.models.entities import (AuditLog, Booking, Customer, HotelService, Invoice, Room, RoomType, User)
+from hotel.models.entities import (AuditLog, Booking, BookingRoom, Customer, HotelService, Invoice, Room, RoomType, User)
 from hotel.repositories.catalog import HotelRepository
 from hotel.services import business, catalog, chatbot, pdf_service, email_otp
 from hotel.services.security import verify_password
@@ -12,6 +12,63 @@ from hotel.services.phone import phones_match
 
 
 class BookingsControllerMixin:
+    def transfer_room(self, booking_id, room_id, reason='Chuyển phòng', from_room_id=None):
+        from hotel.services.stays import transfer_room
+        with self._session() as db:
+            actor = self._require_staff(db)
+            transfer_room(db, int(booking_id), int(room_id), actor, reason,
+                          from_room_id=int(from_room_id) if from_room_id else None)
+            db.commit()
+
+    def transfer_options(self, booking_id, from_room_id=None):
+        """Return rooms free for the remainder of an in-house booking."""
+        with self._session() as db:
+            self._require_staff(db)
+            booking = self._must(db, Booking, booking_id)
+            if booking.status != 'checked_in':
+                raise ValueError('Chỉ đổi phòng cho khách đang lưu trú.')
+            assignments = list(booking.room_assignments)
+            current_ids = {row.room_id for row in assignments}
+            source_id = int(from_room_id) if from_room_id else booking.room_id
+            if source_id not in current_ids and assignments:
+                raise ValueError('Phòng hiện tại không thuộc đơn lưu trú này.')
+            occupied_by_booking = current_ids or {booking.room_id}
+            today = date.today()
+            if booking.checkout_date <= today:
+                raise ValueError('Ngày trả phòng đã đến; không thể đổi sang phòng mới.')
+            source = next((row for row in assignments if row.room_id == source_id), None)
+            guests = source.guests if source else booking.guests
+            rooms = business.find_rooms(db, today, booking.checkout_date, guests=guests)
+            return [{'id': room.id, 'label': f'{room.number} - {room.room_type.name}'}
+                    for room in rooms if room.id not in occupied_by_booking]
+
+    def booking_room_options(self, booking_id):
+        with self._session() as db:
+            self._require_staff(db)
+            booking = self._must(db, Booking, booking_id)
+            assignments = list(booking.room_assignments)
+            if not assignments:
+                return [{'id': booking.room_id, 'label': booking.room.number}]
+            return [{'id': row.room_id, 'label': row.room.number} for row in assignments]
+
+    def reschedule(self, booking_id, checkin, checkout):
+        with self._session() as db:
+            actor = self._require_staff(db)
+            booking = self._must(db, Booking, booking_id)
+            return business.reschedule_booking(db, booking, date.fromisoformat(checkin),
+                                               date.fromisoformat(checkout), actor).code
+
+    def stay_history(self, booking_id):
+        from hotel.models.entities import Stay, StayRoom
+        with self._session() as db:
+            self._require_staff(db)
+            stay = db.scalar(select(Stay).where(Stay.booking_id == int(booking_id)))
+            if not stay:
+                return []
+            return [{'room': row.room.number, 'started_at': row.started_at.isoformat(sep=' ', timespec='seconds'),
+                     'ended_at': row.ended_at.isoformat(sep=' ', timespec='seconds') if row.ended_at else None,
+                     'reason': row.reason} for row in stay.room_history]
+
     def request_guest_booking_otp(self, email):
         if self.user:
             raise ValueError('Đã đăng nhập thì không cần OTP đặt phòng vãng lai.')
@@ -51,8 +108,11 @@ class BookingsControllerMixin:
                 if not email:
                     raise ValueError('Đặt phòng online không đăng nhập cần Gmail để nhận OTP.')
                 email_otp.consume_otp(db, email, 'guest_booking', values.get('guest_otp', ''))
-            booking = business.create_booking(db, name=name, phone=phone,
-                email=email, room_id=int(values['room_id']),
+            create = (business.create_multi_room_booking if values.get('room_ids')
+                      else business.create_booking)
+            room_args = ({'room_ids': values['room_ids']} if values.get('room_ids')
+                         else {'room_id': int(values['room_id'])})
+            booking = create(db, name=name, phone=phone, email=email, **room_args,
                 checkin=start, checkout=end, guests=catalog.positive_int(values['guests'], 1, 30),
                 notes=values.get('notes', ''), status='confirmed' if actor else 'pending',
                 actor_id=actor, customer_id=selected_customer,
@@ -78,7 +138,7 @@ class BookingsControllerMixin:
             payment_state = booking_payment.state(booking, request) if request else None
             return {
                 'id': booking.id,
-                'code': booking.code, 'room': booking.room.number,
+                'code': booking.code, 'room': ', '.join(r.room.number for r in booking.room_assignments) if booking.room_assignments else booking.room.number,
                 'checkin': str(booking.checkin_date), 'checkout': str(booking.checkout_date),
                 'status': business.effective_booking_status(booking), 'customer': booking.customer.full_name,
                 'deposit': vnd(dep_total),
@@ -92,12 +152,12 @@ class BookingsControllerMixin:
                 'payment_status': ('Đã thanh toán đủ' if inv_due == 0 else f'Còn thiếu {vnd(inv_due)}') if has_inv else ('Đã đặt cọc' if dep_total > 0 else 'Chưa thanh toán')
             }
 
-    def set_booking_status(self, booking_id, status, *, enforce_schedule=False):
+    def set_booking_status(self, booking_id, status, *, enforce_schedule=False, allow_early=False):
         with self._session() as db:
             actor = self._require_staff(db)
             booking = self._must(db, Booking, booking_id)
             if enforce_schedule:
-                business.validate_stay_schedule(db, booking, status)
+                business.validate_stay_schedule(db, booking, status, allow_early=allow_early)
             business.change_booking_status(db, booking, status, actor)
 
     def calendar(self, first_day, days=7):
@@ -110,13 +170,18 @@ class BookingsControllerMixin:
             bookings = db.scalars(select(Booking).where(
                 business.active_booking_clause(),
                 Booking.checkin_date < end, Booking.checkout_date > start)).all()
+            by_room = {}
+            for booking in bookings:
+                assigned = [item.room_id for item in booking.room_assignments] or [booking.room_id]
+                for room_id in assigned:
+                    by_room.setdefault(room_id, []).append(booking)
             headers = [(start + timedelta(days=i)).strftime('%d/%m') for i in range(days)]
             result = []
             for room in rooms:
                 cells = []
                 for offset in range(days):
                     day = start + timedelta(days=offset)
-                    active = next((b for b in bookings if b.room_id == room.id and
+                    active = next((b for b in by_room.get(room.id, []) if
                                    b.checkin_date <= day < b.checkout_date), None)
                     cells.append(active.code if active else ('—' if not room.active else 'Trống'))
                 result.append({'room': room.number, 'cells': cells})

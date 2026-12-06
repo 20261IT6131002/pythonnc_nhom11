@@ -12,6 +12,7 @@ from hotel.services.security import verify_password
 from hotel.controllers.utils import vnd
 from hotel.models.n1_core import Employee
 from hotel.models.customer_services import InvoiceCustomerSnapshot
+from hotel.models.rooms import RoomImage
 
 
 class CatalogControllerMixin:
@@ -49,11 +50,18 @@ class CatalogControllerMixin:
             repo = HotelRepository(db)
             if kind == 'types':
                 return [{'id': x.id, 'name': x.name, 'capacity': x.capacity,
-                         'price': str(x.nightly_price), 'description': x.description} for x in repo.types()]
+                         'area_sqm': str(x.area_sqm or 0), 'price': str(x.nightly_price),
+                         'description': x.description} for x in repo.types()]
             if kind == 'rooms':
-                return [{'id': x.id, 'number': x.number, 'type': x.room_type.name,
-                         'type_id': x.room_type_id, 'floor': x.floor, 'active': x.active,
-                         'price': str(x.room_type.nightly_price)} for x in repo.rooms()]
+                rows = []
+                for x in repo.rooms():
+                    image = db.scalar(select(RoomImage.image_url).where(
+                        RoomImage.room_type_id == x.room_type_id).order_by(
+                            RoomImage.sort_order, RoomImage.id).limit(1))
+                    rows.append({'id': x.id, 'number': x.number, 'type': x.room_type.name,
+                                 'type_id': x.room_type_id, 'floor': x.floor, 'active': x.active,
+                                 'image_path': image, 'price': str(x.room_type.nightly_price)})
+                return rows
             if kind == 'customers':
                 return [{'id': x.id, 'name': x.full_name, 'phone': x.phone,
                          'email': x.email, 'document_no': x.document_no,
@@ -73,8 +81,13 @@ class CatalogControllerMixin:
                     rows.append({
                         'id': x.id, 'code': x.code, 'customer': x.customer.full_name,
                         'phone': x.customer.phone, 'customer_id': x.customer_id,
-                        'room': x.room.number,
+                        'room': ', '.join(item.room.number for item in x.room_assignments) if x.room_assignments else x.room.number,
                         'checkin': str(x.checkin_date), 'checkout': str(x.checkout_date),
+<<<<<<< Updated upstream
+=======
+                        'checked_in_at': x.checked_in_at.isoformat(sep=' ', timespec='seconds') if x.checked_in_at else '',
+                        'checked_out_at': x.checked_out_at.isoformat(sep=' ', timespec='seconds') if x.checked_out_at else '',
+>>>>>>> Stashed changes
                         'guests': x.guests, 'status': business.effective_booking_status(x),
                         'deposit': deposit_label,
                         'estimate': vnd(x.nightly_price * (x.checkout_date - x.checkin_date).days)

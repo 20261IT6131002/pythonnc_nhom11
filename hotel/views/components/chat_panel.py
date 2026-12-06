@@ -11,8 +11,12 @@ import re
 import threading
 from datetime import date, timedelta
 import tkinter as tk
+<<<<<<< Updated upstream
 from tkinter import ttk, simpledialog, filedialog, messagebox
 from hotel.views.components.report_chart import ReportChart
+=======
+from tkinter import ttk, filedialog
+>>>>>>> Stashed changes
 
 
 NAVY = '#18354e'
@@ -419,14 +423,14 @@ class ChatPanel(tk.Frame):
         from datetime import date, timedelta
         end = date.today()
         start = end - timedelta(days=29)
-        begin = simpledialog.askstring('Báo cáo doanh thu', 'Ngày bắt đầu YYYY-MM-DD:',
-                                       initialvalue=start.isoformat(), parent=self)
-        if not begin:
+        from hotel.views.components.widget_helpers import form_dialog
+        values = form_dialog(self, 'Chọn khoảng ngày báo cáo', [
+            ('date_from', 'Ngày bắt đầu', start.isoformat()),
+            ('date_to', 'Ngày kết thúc', end.isoformat()),
+        ])
+        if not values:
             return
-        until = simpledialog.askstring('Báo cáo doanh thu', 'Ngày kết thúc YYYY-MM-DD:',
-                                       initialvalue=end.isoformat(), parent=self)
-        if not until:
-            return
+        begin, until = values['date_from'], values['date_to']
         target = filedialog.asksaveasfilename(parent=self, title='Lưu báo cáo GrandStay',
                                              defaultextension='.pdf',
                                              filetypes=[('PDF','*.pdf')],

@@ -3,7 +3,7 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
 
 
 class AdminReportsMixin:
@@ -14,9 +14,9 @@ class AdminReportsMixin:
         start = tk.StringVar(value=str(today.replace(day=1)))
         end = tk.StringVar(value=str(today))
         ttk.Label(filters, text='Từ ngày').pack(side='left', padx=(0, 7))
-        ttk.Entry(filters, textvariable=start, width=15).pack(side='left', padx=(0, 12))
+        date_entry(filters, start, 15).pack(side='left', padx=(0, 12))
         ttk.Label(filters, text='Đến ngày').pack(side='left', padx=(0, 7))
-        ttk.Entry(filters, textvariable=end, width=15).pack(side='left', padx=(0, 15))
+        date_entry(filters, end, 15).pack(side='left', padx=(0, 15))
 
         kpi_frame = tk.Frame(self.body, bg=BACKGROUND)
         kpi_frame.pack(fill='x', pady=(16, 12))

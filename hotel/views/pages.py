@@ -14,6 +14,7 @@ TAB_NAMES = {
 
 TABLE_COLUMNS = {
     'types': [('id', 'ID', 50), ('name', 'Loại phòng', 180), ('capacity', 'Sức chứa', 100),
+              ('area_sqm', 'Diện tích (m²)', 120),
               ('price', 'Giá / đêm (VND)', 160), ('description', 'Mô tả', 330)],
     'rooms': [('id', 'ID', 50), ('number', 'Số phòng', 100), ('type', 'Loại', 180),
               ('floor', 'Tầng', 65), ('price', 'Giá / đêm (VND)', 150), ('active', 'Hoạt động', 110)],
@@ -24,6 +25,7 @@ TABLE_COLUMNS = {
     'bookings': [('id', 'ID', 50), ('code', 'Mã đặt', 150), ('customer', 'Khách hàng', 160),
                  ('phone', 'SĐT', 115), ('room', 'Phòng', 65), ('checkin', 'Ngày nhận', 105),
                  ('checkout', 'Ngày trả', 105), ('status', 'Trạng thái', 105),
+                 ('checked_in_at', 'Nhận thực tế (UTC)', 165), ('checked_out_at', 'Trả thực tế (UTC)', 165),
                  ('deposit', 'Tiền cọc', 125), ('estimate', 'Dự kiến tiền phòng', 150)],
     'services': [('id', 'ID', 50), ('name', 'Dịch vụ', 210),
                  ('category', 'Nhóm', 130), ('unit', 'Đơn vị', 80),

@@ -28,7 +28,7 @@ class LoginView(tk.Frame):
         header.pack(fill='x')
         header.pack_propagate(False)
         brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=38, pady=15)
-        tk.Button(header, text='←  Về trang chủ', command=app.show_guest,
+        tk.Button(header, text='←  Quay lại', command=app.back_from_login,
                   font=(FONT, 10, 'bold'), bg=WHITE, fg=DEEP_BLUE,
                   activeforeground=GOLD, bd=0, relief='flat',
                   cursor='hand2').pack(side='right', padx=40)

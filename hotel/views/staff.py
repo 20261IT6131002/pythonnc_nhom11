@@ -32,6 +32,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.admin = controller.user['role'] == 'admin'
         self.account_kind = 'staff'
         self.current_tab = 'dashboard'
+        self._page_back_stack = []
+        self._current_page_callback = None
         self.tabs = [name for name in TAB_NAMES if self.admin or name not in
                      ('reports', 'users', 'links', 'logs', 'settings')]
         self.nav_buttons = build_sidebar(self, app, self.tabs)
@@ -44,6 +46,9 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         header.pack_propagate(False)
         text(header, 'Hệ thống quản lý khách sạn', 12, NAVY, WHITE,
              'bold').pack(side='left', padx=32)
+        tk.Button(header, text='← Quay lại', command=self._go_back,
+                  bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
+                  font=('Segoe UI', 10, 'bold')).pack(side='left')
         tk.Button(header, text='Đăng xuất', command=app.show_login,
                   bg=WHITE, fg='#c45c60', bd=0, cursor='hand2',
                   font=(FONT, 10, 'bold')).pack(side='right', padx=(0, 32))
@@ -60,20 +65,44 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.render('dashboard')
 
     def _on_nav(self, tab):
+<<<<<<< Updated upstream
         if self.admin:
             self._admin_booking_advanced = False
         if not self.admin:
             self._desk_advanced = False
+=======
+        if tab != self.current_tab:
+            self._push_current_page()
+>>>>>>> Stashed changes
         self.current_tab = tab
         self.render(tab)
+
+    def _push_current_page(self):
+        callback = self._current_page_callback
+        if callback is None:
+            previous = self.current_tab
+            callback = lambda previous=previous: self.render(previous)
+        self._page_back_stack.append(callback)
+
+    def _go_back(self):
+        if self._page_back_stack:
+            self._page_back_stack.pop()()
+        elif self.current_tab != 'dashboard':
+            self.render('dashboard')
+        else:
+            self.render('dashboard')
 
     def render(self, tab=None):
         tab = tab or self.current_tab
         if tab not in self.tabs:
             raise PermissionError('Trang không thuộc quyền truy cập.')
         self.current_tab = tab
+<<<<<<< Updated upstream
         if self.admin and hasattr(self, '_admin_nav_sync'):
             self._admin_nav_sync(tab)
+=======
+        self._current_page_callback = lambda tab=tab: self.render(tab)
+>>>>>>> Stashed changes
         for key, button in self.nav_buttons.items():
             button.configure(bg=SIDEBAR_HOVER if key == tab else SIDEBAR,
                              fg=WHITE if key == tab else '#c3d4e2')
@@ -171,17 +200,34 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         if tab == 'types' and self.admin:
             self._button(bar, 'Thêm loại phòng', lambda: self._edit_type(False), True)
             self._button(bar, 'Sửa loại phòng', lambda: self._edit_type(True))
+            self._button(bar, 'Quản lý ảnh phòng', self._manage_room_images)
+            self._button(bar, 'Tiện nghi loại phòng', self._manage_type_amenities)
+            self._button(bar, 'Giá ngày thường / cuối tuần / lễ / mùa', self._manage_room_rates)
         elif tab == 'rooms' and self.admin:
             self._button(bar, 'Thêm phòng', lambda: self._edit_room(False), True)
             self._button(bar, 'Sửa phòng', lambda: self._edit_room(True))
+            self._button(bar, 'Thêm / xem ảnh loại phòng', self._manage_room_images)
+            self._button(bar, 'Tiện nghi loại phòng', self._manage_type_amenities)
+            self._button(bar, 'Xem ảnh phòng', self._preview_room_image)
+            self._button(bar, 'Sơ đồ phòng theo ngày', self._room_map_page)
             self._button(bar, 'Mở / ngừng phòng', lambda: self._toggle('room'))
+        elif tab == 'rooms':
+            self._button(bar, 'Sơ đồ phòng theo ngày', self._room_map_page, True)
+            self._button(bar, 'Tìm phòng trống', self._available_rooms_page)
         elif tab == 'customers':
             self._button(bar, 'Thêm khách', lambda: self._edit_customer(False), True)
             self._button(bar, 'Sửa hồ sơ', lambda: self._edit_customer(True))
             self._button(bar, 'Lịch sử khách', self._customer_history)
         elif tab == 'bookings':
             self._button(bar, 'Đặt phòng mới', self._book, True)
-            self._button(bar, 'Chuyển trạng thái', self._status)
+            self._button(bar, 'Tìm phòng trống', self._available_rooms_page)
+            self._button(bar, 'Xác nhận đơn', lambda: self._booking_transition('confirmed'))
+            self._button(bar, 'Nhận phòng', lambda: self._booking_transition('checked_in'))
+            self._button(bar, 'Trả phòng', lambda: self._booking_transition('checked_out'))
+            self._button(bar, 'Đổi ngày / gia hạn', self._reschedule_booking)
+            self._button(bar, 'Đổi phòng', self._transfer_booking_room)
+            self._button(bar, 'Khách không đến', self._mark_no_show)
+            self._button(bar, 'Thao tác khác', self._status)
             self._button(bar, 'Thêm dịch vụ', self._usage)
             self._button(bar, 'Chốt hóa đơn', self._invoice)
             extra = ttk.Frame(panel)

@@ -7,7 +7,12 @@ from hotel.views.components.widget_helpers import (add_tree, choice_id, error, f
 
 
 class CustomerLookupMixin:
+<<<<<<< Updated upstream
     def show_lookup(self, booking_code="", phone=""):
+=======
+    def show_lookup(self):
+        self._remember_page('lookup')
+>>>>>>> Stashed changes
         self._clear()
         self._banner('GRANDSTAY RESERVATION', 'Tra cứu đặt phòng',
                      'Nhập mã đơn và số điện thoại đã sử dụng khi đặt phòng.')

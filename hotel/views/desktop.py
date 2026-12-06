@@ -47,6 +47,7 @@ class GrandStayApp(tk.Tk):
                   foreground=[('selected', NAVY)])
         self.host = tk.Frame(self, bg=WHITE)
         self.host.pack(fill='both', expand=True)
+        self.pending_booking_room = None
         # Trang chủ của ZIP gốc là trang khách hàng, không phải màn hình đăng nhập.
         self.show_guest()
 
@@ -59,7 +60,14 @@ class GrandStayApp(tk.Tk):
         self.controller.logout()
         self._replace(LoginView)
 
+    def back_from_login(self):
+        return_to_rooms = self.pending_booking_room is not None
+        self.show_guest()
+        if return_to_rooms:
+            self.host.winfo_children()[0].show_rooms()
+
     def show_staff(self):
+        self.pending_booking_room = None
         user = self.controller.get_current_user()
         if user['role'] not in ('admin', 'receptionist'):
             raise PermissionError('Bạn không có quyền vào trang nhân viên.')
@@ -70,13 +78,21 @@ class GrandStayApp(tk.Tk):
         user = self.controller.get_current_user()
         if user['role'] != 'customer':
             raise PermissionError('Trang tài khoản chỉ dành cho khách hàng.')
+        pending_room = self.pending_booking_room
+        self.pending_booking_room = None
         from hotel.views.guest import GuestView
         self._replace(GuestView)
+<<<<<<< Updated upstream
         if getattr(self.controller, "_chat_booking_handoff", None):
             view = self.host.winfo_children()[0]
             view.after(100, view.ask)
+=======
+        if pending_room is not None:
+            self.host.winfo_children()[0].book_room(pending_room)
+>>>>>>> Stashed changes
 
     def show_guest(self):
+        self.pending_booking_room = None
         self.controller.logout()
         from hotel.views.guest import GuestView
         self._replace(GuestView)

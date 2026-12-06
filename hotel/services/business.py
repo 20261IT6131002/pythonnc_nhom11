@@ -4,8 +4,10 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from sqlalchemy import and_, or_, select, func
 from sqlalchemy.orm import Session, joinedload
-from hotel.models.entities import (Booking, Room, RoomType, Customer, HotelService, ServiceUsage,
+from hotel.models.entities import (Booking, BookingRoom, Room, RoomType, Customer, HotelService, ServiceUsage,
                                    Invoice, Payment, AuditLog, SystemSetting, utc_now)
+from hotel.models.rooms import RoomRate
+from hotel.models.rooms import Amenity
 
 ACTIVE_STATUSES = ('pending', 'confirmed', 'checked_in')
 BOOKING_HOLD_MINUTES = 15
@@ -43,7 +45,9 @@ def active_booking_clause(now=None):
     )
 
 def conflicting_query(room_id, checkin, checkout):
-    return select(Booking.id).where(Booking.room_id == room_id, active_booking_clause(),
+    return select(Booking.id).where(or_(Booking.room_id == room_id,
+                                    Booking.room_assignments.any(BookingRoom.room_id == room_id)),
+                                    active_booking_clause(),
                                     Booking.checkin_date < checkout, Booking.checkout_date > checkin)
 
 def local_now():
@@ -57,14 +61,18 @@ def _configured_time(db, key, default):
     except ValueError as exc:
         raise ValueError(f'Cấu hình {key} không hợp lệ; cần dùng dạng HH:MM.') from exc
 
-def validate_stay_schedule(db, booking, new_status, now=None):
+def validate_stay_schedule(db, booking, new_status, now=None, *, allow_early=False):
     now = now or local_now()
     if new_status == 'checked_in':
         if now.date() < booking.checkin_date:
-            raise ValueError('Chỉ được nhận phòng từ ngày đặt trở đi.')
+            if not allow_early:
+                raise ValueError('Chỉ được nhận phòng từ ngày đặt trở đi.')
+            return True
         checkin_time = _configured_time(db, 'checkin_time', '14:00')
         if now.date() == booking.checkin_date and now.time() < checkin_time:
-            raise ValueError(f'Chỉ được nhận phòng từ {checkin_time.strftime("%H:%M")}.')
+            if not allow_early:
+                raise ValueError(f'Chỉ được nhận phòng từ {checkin_time.strftime("%H:%M")}.')
+            return True
     elif new_status == 'checked_out':
         if now.date() < booking.checkout_date:
             raise ValueError('Chỉ được trả phòng từ ngày trả đã đặt trở đi.')
@@ -73,15 +81,39 @@ def validate_stay_schedule(db, booking, new_status, now=None):
                 (now.date() == booking.checkout_date and now.time() > checkout_time))
     return False
 
-def find_rooms(db: Session, checkin=None, checkout=None, room_type_id=None, guests=1):
+def find_rooms(db: Session, checkin=None, checkout=None, room_type_id=None, guests=1,
+               amenity_id=None):
     q = select(Room).join(RoomType).options(joinedload(Room.room_type)).where(Room.active.is_(True), RoomType.capacity >= guests).order_by(Room.number)
     if room_type_id:
         q = q.where(Room.room_type_id == room_type_id)
+    if amenity_id:
+        q = q.where(RoomType.amenities.any(Amenity.id == int(amenity_id)))
     rooms = db.scalars(q).all()
     if checkin and checkout:
         dates_in_order(checkin, checkout)
         rooms = [r for r in rooms if db.scalar(conflicting_query(r.id, checkin, checkout)) is None]
     return rooms
+
+
+def nightly_rate(db: Session, room_type: RoomType, day: date) -> Decimal:
+    """Resolve a dated seasonal override, then weekend override, then base price."""
+    rates = db.scalars(select(RoomRate).where(RoomRate.room_type_id == room_type.id,
+        RoomRate.start_date <= day, RoomRate.end_date >= day)).all()
+    holiday = next((r for r in rates if r.rate_kind == 'holiday'), None)
+    seasonal = next((r for r in rates if r.rate_kind == 'season'), None)
+    weekend = next((r for r in rates if r.rate_kind == 'weekend'), None)
+    weekday = next((r for r in rates if r.rate_kind == 'weekday'), None)
+    chosen = holiday or seasonal or (weekend if day.weekday() >= 5 else weekday)
+    return chosen.nightly_price if chosen else room_type.nightly_price
+
+
+def booking_total_price(db: Session, room_type: RoomType, checkin: date, checkout: date) -> Decimal:
+    total = Decimal('0.00')
+    day = checkin
+    while day < checkout:
+        total += nightly_rate(db, room_type, day)
+        day += timedelta(days=1)
+    return total.quantize(Decimal('0.01'))
 
 def log_event(db, actor_id, action, details=''):
     db.add(AuditLog(actor_id=actor_id, action=action, details=str(details)[:300]))
@@ -115,11 +147,20 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
         customer = Customer(full_name=name, phone=phone, email=email.strip())
         db.add(customer)
         db.flush()
+    nights = (checkout - checkin).days
+    total_room_price = booking_total_price(db, room.room_type, checkin, checkout)
+    average_nightly = (total_room_price / nights).quantize(Decimal('0.01'))
     booking = Booking(code='BK-'+uuid4().hex[:10].upper(), customer_id=customer.id, room_id=room.id,
-        checkin_date=checkin, checkout_date=checkout, guests=guests, nightly_price=room.room_type.nightly_price,
+        checkin_date=checkin, checkout_date=checkout, guests=guests, nightly_price=average_nightly,
         notes=notes.strip()[:1000], status=status)
     db.add(booking)
+<<<<<<< Updated upstream
     discount = Decimal('0')
+=======
+    db.flush()
+    db.add(BookingRoom(booking_id=booking.id, room_id=room.id,
+                       guests=guests, nightly_price=average_nightly))
+>>>>>>> Stashed changes
     if str(promotion_code).strip():
         from hotel.services.promotions import redeem
 
@@ -134,7 +175,75 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
     db.refresh(booking)
     return booking
 
+
+def create_multi_room_booking(db: Session, *, name, phone, email, room_ids,
+                              checkin, checkout, guests, notes='', status='confirmed',
+                              actor_id=None, customer_id=None, promotion_code=''):
+    """Create one booking and reserve every selected room atomically."""
+    dates_in_order(checkin, checkout)
+    name, phone = str(name).strip(), str(phone).strip()
+    if len(name) < 2 or not 8 <= len(phone) <= 20:
+        raise ValueError('Tên hoặc số điện thoại chưa hợp lệ.')
+    if status not in ('pending', 'confirmed'):
+        raise ValueError('Trạng thái không hợp lệ.')
+    try:
+        guests = int(guests)
+        ids = sorted({int(value) for value in room_ids})
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Danh sách phòng hoặc số khách không hợp lệ.') from exc
+    if not ids or len(ids) > 20 or guests < len(ids) or guests > 30:
+        raise ValueError('Chọn 1–20 phòng và ít nhất 1 khách cho mỗi phòng.')
+    # Lock all room rows in deterministic order, then validate and write in one transaction.
+    rooms = []
+    for room_id in ids:
+        room = db.scalar(select(Room).where(Room.id == room_id).with_for_update())
+        if room is None or not room.active:
+            raise ValueError(f'Phòng ID {room_id} không tồn tại hoặc đã ngừng kinh doanh.')
+        if db.scalar(conflicting_query(room.id, checkin, checkout)) is not None:
+            raise ValueError(f'Phòng {room.number} đã có đơn trùng khoảng thời gian.')
+        rooms.append(room)
+    total_capacity = sum(room.room_type.capacity for room in rooms)
+    if guests > total_capacity:
+        raise ValueError(f'Tổng sức chứa các phòng đã chọn chỉ là {total_capacity} khách.')
+    customer = db.get(Customer, int(customer_id)) if customer_id else None
+    if customer_id and customer is None:
+        raise ValueError('Hồ sơ khách được chọn không tồn tại.')
+    if customer is None:
+        customer = Customer(full_name=name, phone=phone, email=str(email).strip())
+        db.add(customer)
+        db.flush()
+    nights = (checkout - checkin).days
+    prices = [business_total / nights for business_total in
+              (booking_total_price(db, room.room_type, checkin, checkout) for room in rooms)]
+    room_guests, remaining = [], guests
+    for room in rooms:
+        allocated = min(room.room_type.capacity, remaining)
+        if allocated < 1:
+            raise ValueError('Mỗi phòng được đặt phải có ít nhất một khách.')
+        room_guests.append(allocated)
+        remaining -= allocated
+    if remaining:
+        raise ValueError('Sức chứa phòng không đủ số khách.')
+    combined_nightly = sum(prices, Decimal('0')).quantize(Decimal('0.01'))
+    booking = Booking(code='BK-' + uuid4().hex[:10].upper(), customer_id=customer.id,
+        room_id=rooms[0].id, checkin_date=checkin, checkout_date=checkout, guests=guests,
+        nightly_price=combined_nightly, notes=str(notes).strip()[:1000], status=status)
+    db.add(booking)
+    db.flush()
+    db.add_all([BookingRoom(booking_id=booking.id, room_id=room.id, guests=room_guest,
+                            nightly_price=price.quantize(Decimal('0.01')))
+                for room, room_guest, price in zip(rooms, room_guests, prices)])
+    if str(promotion_code).strip():
+        from hotel.services.promotions import redeem
+        redeem(db, booking.id, promotion_code, actor_id, commit=False)
+    log_event(db, actor_id, 'booking.create_multi',
+              f'{booking.code}: ' + ','.join(room.number for room in rooms))
+    db.commit()
+    db.refresh(booking)
+    return booking
+
 def change_booking_status(db, booking, new_status, actor_id):
+<<<<<<< Updated upstream
     transitions={'pending':{'confirmed','cancelled'}, 'confirmed':{'checked_in','cancelled'}, 'checked_in':{'checked_out'}, 'checked_out':set(), 'cancelled':set()}
     from hotel.models.entities import BookingPaymentRequest
     # Recheck status under lock, including requests awaiting actual payment.
@@ -144,6 +253,9 @@ def change_booking_status(db, booking, new_status, actor_id):
         raise ValueError('Cần đối soát thanh toán online trước khi xác nhận đặt phòng.')
     if request and new_status == 'cancelled' and request.status == 'submitted':
         raise ValueError('Đơn đã gửi đối soát; cần lễ tân xử lý khoản tiền trước khi hủy.')
+=======
+    transitions={'pending':{'confirmed','cancelled'}, 'confirmed':{'checked_in','cancelled','no_show'}, 'checked_in':{'checked_out'}, 'checked_out':set(), 'cancelled':set(), 'no_show':set()}
+>>>>>>> Stashed changes
     current_status = effective_booking_status(booking)
     if current_status == 'expired':
         if new_status != 'cancelled':
@@ -154,6 +266,8 @@ def change_booking_status(db, booking, new_status, actor_id):
         return
     if new_status not in transitions.get(current_status, set()):
         raise ValueError('Không được chuyển trạng thái theo yêu cầu.')
+    if new_status == 'no_show' and local_now().date() < booking.checkin_date:
+        raise ValueError('Chỉ đánh dấu khách không đến từ ngày nhận phòng trở đi.')
     if new_status == 'checked_out':
         if booking.invoice is None:
             raise ValueError('Cần lập hóa đơn và ghi nhận thanh toán trước khi trả phòng.')
@@ -163,6 +277,12 @@ def change_booking_status(db, booking, new_status, actor_id):
     elif new_status == 'checked_in':
         booking.checked_in_at = utc_now()
     booking.status = new_status
+    if new_status == 'checked_in':
+        from hotel.services.stays import check_in
+        check_in(db, booking, actor_id, at=booking.checked_in_at)
+    elif new_status == 'checked_out':
+        from hotel.services.stays import check_out
+        check_out(db, booking, actor_id, at=booking.checked_out_at)
     details = f'{booking.code}: {new_status}'
     if new_status == 'checked_out':
         checkout_time = _configured_time(db, 'checkout_time', '12:00')
@@ -172,6 +292,48 @@ def change_booking_status(db, booking, new_status, actor_id):
             details += f' (trả trễ sau {checkout_time.strftime("%H:%M")})'
     log_event(db, actor_id, 'booking.status', details)
     db.commit()
+
+
+def reschedule_booking(db: Session, booking: Booking, checkin: date, checkout: date,
+                       actor_id: int | None = None):
+    """Change dates under the same room-row lock used for booking creation."""
+    booking = db.scalar(select(Booking).where(Booking.id == booking.id).with_for_update())
+    if booking.status not in ('pending', 'confirmed', 'checked_in'):
+        raise ValueError('Chỉ có thể đổi ngày đơn đang hiệu lực.')
+    if effective_booking_status(booking) == 'expired':
+        raise ValueError('Đơn giữ phòng đã hết hạn; không thể đổi ngày hoặc gia hạn.')
+    if booking.status == 'checked_in':
+        if checkin != booking.checkin_date:
+            raise ValueError('Không thể đổi ngày nhận sau khi khách đã check-in.')
+        if checkout <= checkin:
+            raise ValueError('Ngày trả phòng phải sau ngày nhận phòng.')
+    else:
+        dates_in_order(checkin, checkout)
+    if booking.invoice is not None:
+        raise ValueError('Đơn đã chốt hóa đơn, không thể đổi ngày.')
+    room_ids = sorted({row.room_id for row in booking.room_assignments} or {booking.room_id})
+    rooms = []
+    for room_id in room_ids:
+        room = db.scalar(select(Room).where(Room.id == room_id).with_for_update())
+        if room is None:
+            raise ValueError('Phòng của đơn không còn tồn tại.')
+        rooms.append(room)
+    if sum(row.room_type.capacity for row in rooms) < booking.guests:
+        raise ValueError('Sức chứa các phòng hiện tại không còn phù hợp với số khách.')
+    for room in rooms:
+        if db.scalar(conflicting_query(room.id, checkin, checkout).where(Booking.id != booking.id)):
+            raise ValueError(f'Khoảng ngày mới bị trùng lịch phòng {room.number}.')
+    nightly = sum((booking_total_price(db, room.room_type, checkin, checkout) /
+                   (checkout - checkin).days for room in rooms), Decimal('0'))
+    booking.checkin_date, booking.checkout_date = checkin, checkout
+    booking.nightly_price = nightly.quantize(Decimal('0.01'))
+    if booking.room_assignments:
+        for assignment, room in zip(sorted(booking.room_assignments, key=lambda row: row.room_id), rooms):
+            assignment.nightly_price = (booking_total_price(db, room.room_type, checkin, checkout) /
+                                        (checkout - checkin).days).quantize(Decimal('0.01'))
+    log_event(db, actor_id, 'booking.reschedule', f'{booking.code}: {checkin}–{checkout}')
+    db.commit()
+    return booking
 
 def add_service_usage(db, booking, service, quantity, actor_id):
     from hotel.models.customer_services import ServiceDetails

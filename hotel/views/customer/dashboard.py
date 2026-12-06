@@ -26,6 +26,9 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         self.start = tk.StringVar(value=str(date.today() + timedelta(days=1)))
         self.end = tk.StringVar(value=str(date.today() + timedelta(days=3)))
         self.guests = tk.StringVar(value='2')
+        self._page_history = []
+        self._current_page = None
+        self._restoring_page = False
         self.type_name = tk.StringVar(value='Tất cả')
         self._make_header()
         main = tk.Frame(self, bg=WHITE)
@@ -62,6 +65,9 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         header.pack(fill='x')
         header.pack_propagate(False)
         brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=(45, 0), pady=20)
+        tk.Button(header, text='Quay lại', command=self._go_back,
+                  bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
+                  font=(FONT, 10, 'bold')).pack(side='left', padx=(18, 0))
         user = self.c.user
         if user and user['role'] == 'customer':
             solid_button(header, 'Đăng xuất', self.app.show_guest,
@@ -80,6 +86,25 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
                       relief='flat', cursor='hand2', font=(FONT, 10, 'bold'),
                       activeforeground=GOLD, command=func).pack(side='right', padx=13)
 
+    def _remember_page(self, page):
+        if self._current_page and self._current_page != page and not self._restoring_page:
+            self._page_history.append(self._current_page)
+        self._current_page = page
+
+    def _go_back(self):
+        if not self._page_history:
+            self.show_home()
+            return
+        page = self._page_history.pop()
+        methods = {'home': self.show_home, 'rooms': self.show_rooms,
+                   'services': self.show_services, 'lookup': self.show_lookup,
+                   'account': self.show_account}
+        self._restoring_page = True
+        try:
+            methods.get(page, self.show_home)()
+        finally:
+            self._restoring_page = False
+
     def _clear(self):
         for child in self.content.winfo_children():
             child.destroy()
@@ -91,6 +116,7 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         return section
 
     def show_account(self):
+        self._remember_page('account')
         self._clear()
         try:
             user = self.c.get_current_user()

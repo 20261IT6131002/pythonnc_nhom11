@@ -3,7 +3,7 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
 from hotel.views.components.service_forms import request_service_dialog
 from hotel.views.components.service_details import show_booking_services
 
@@ -54,9 +54,9 @@ class ServicesScreenMixin:
         ttk.Combobox(filters, textvariable=status, values=list(statuses), state='readonly', width=18).grid(
             row=0, column=3, padx=(8, 0), sticky='w')
         ttk.Label(filters, text='Ngày tạo từ (YYYY-MM-DD, giờ VN)').grid(row=1, column=0, sticky='w')
-        ttk.Entry(filters, textvariable=date_from, width=16).grid(row=1, column=1, padx=(8, 18), pady=5, sticky='w')
+        date_entry(filters, date_from, 16).grid(row=1, column=1, padx=(8, 18), pady=5, sticky='w')
         ttk.Label(filters, text='Đến ngày').grid(row=1, column=2, sticky='w')
-        ttk.Entry(filters, textvariable=date_to, width=18).grid(row=1, column=3, padx=(8, 0), sticky='w')
+        date_entry(filters, date_to, 16).grid(row=1, column=3, padx=(8, 0), sticky='w')
         actions = ttk.Frame(self.body)
         actions.pack(fill='x', pady=(0, 10))
 

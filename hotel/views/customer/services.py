@@ -11,6 +11,7 @@ from hotel.views.components.service_details import show_booking_services
 
 class CustomerServicesMixin:
     def show_services(self):
+        self._remember_page('services')
         self._clear()
         self._banner('DỊCH VỤ TIỆN ÍCH', 'Chăm sóc bạn trong từng chi tiết',
                      'Ẩm thực, giặt là và các tiện ích dành cho kỳ nghỉ GrandStay.')
