@@ -209,3 +209,34 @@ SELECT id, user_id, phone, position FROM employees ORDER BY id DESC;
 ```
 
 
+
+
+## N5 V8 — hội thoại tự nhiên và đặt phòng qua form
+
+- Hiểu ngày tiếng Việt, ngày không có năm, ngày mai/ngày kia, số khách bằng số hoặc chữ, và ưu tiên số đêm trong cụm “2 ngày 1 đêm”. Ngày không ghi năm được hiểu là lần xuất hiện phù hợp tiếp theo.
+- Các thông tin đã nhập được giữ trong `chat_sessions.context_json`; khách chọn phòng bằng số phòng. Thay đổi ngày hoặc số khách sẽ kiểm tra lại dữ liệu phòng và giá.
+- Khách chưa đăng nhập vẫn tra cứu phòng công khai; nếu yêu cầu đặt phòng thì đăng nhập và tiếp tục draft.
+- Nút **Xác nhận đặt phòng** mở form; chỉ nút **Xác nhận và đặt phòng** trong form mới ghi booking. Khách đã đăng nhập dùng thông tin tài khoản thật; lễ tân nhập thông tin khách. Ngày, phòng, số khách trên form lấy từ báo giá đã kiểm tra; muốn sửa thì nói lại trong chat. Có thể thêm mã khuyến mãi và ghi chú.
+- Service đặt phòng kiểm tra lại giá, sức chứa, lịch phòng và lưu vào cơ sở dữ liệu đang cấu hình. Mã BK thực tế trả về trực tiếp từ service, có thể sao chép hoặc mở trang tra cứu. Gemini vẫn phân tích các yêu cầu ngoài luồng chuẩn, nhưng không viết lại kết quả giao dịch.
+- Khi gửi lại token của đơn đã tạo, hệ thống trả về mã đã lưu, không tạo đơn thứ hai.
+- Không tạo thêm bảng hoặc yêu cầu migration cho bản N5 V8. Bản ZIP không chứa `.env`, `.git`, `.venv`, hoặc thư mục backup; dùng lại `.env` của máy đang chạy.
+
+Kiểm thử hồi quy (SQLite chỉ trong chế độ test):
+
+```powershell
+py -m pytest -q tests/test_n5_natural_booking.py tests/test_n5_login_first_v5.py tests/test_n5_v6_logic.py tests/test_n5_v7_ai_only.py
+```
+
+Kiểm thử MySQL thật và Gemini cần môi trường của nhóm; không dùng dữ liệu test thay cho dữ liệu khách sạn khi chạy ứng dụng.
+
+## V9 — Đặt phòng và thanh toán online dùng chung
+
+- Khách chọn phòng từ trang Phòng nghỉ hoặc chatbot, điền form, lưu yêu cầu. Chương trình mở cùng một cửa sổ thanh toán và hiển thị mã tham chiếu BK, giá đã chốt, giảm giá, số tiền phải trả và thời gian còn lại (15 phút từ lúc giữ chỗ).
+- Admin vào **Cấu hình khách sạn**, nhập **ngân hàng, số tài khoản, chủ tài khoản** thực tế của khách sạn. Nếu chưa cấu hình, lựa chọn chuyển khoản bị khóa; khách có thể yêu cầu thanh toán tại quầy.
+- Khách thực sự chuyển khoản theo thông tin trên màn hình và gửi mã giao dịch, hoặc chọn thanh toán tại quầy. Yêu cầu được lưu MySQL, KHÔNG ghi nhận đã thu tiền khi khách bấm gửi.
+- Admin/Lễ tân vào **Đặt / nhận / trả phòng → Đối soát online** hoặc **Đặt cọc → Đối soát online**, chọn đơn, kiểm tra giao dịch thực tế, nhập số tiền thực nhận và mã giao dịch/phiếu thu. Chỉ duyệt khi tiền thực sự đã nhận đúng số tiền. Có thể từ chối kèm lý do để khách thử lại trong hạn.
+- Khi đối soát thành công, tiền phòng được lưu trong `booking_deposits` dưới dạng khoản trả trước, yêu cầu được đánh dấu `verified`, đơn chuyển `confirmed` cùng transaction. Khách thấy kết quả và có thể tải phiếu thu PDF. Dịch vụ phát sinh vẫn thanh toán khi checkout. Trường hợp giảm giá toàn bộ, đơn tự xác nhận vì không còn khoản cần thu.
+- Nếu hết 15 phút trước khi xác minh, phòng được giải phóng; không chuyển tiền thêm. Yêu cầu đã gửi nhưng hết hạn vẫn có trong hàng đối soát để nhân viên kiểm tra khoản tiền đến muộn và lưu ghi chú xử lý thực tế. Không tự hoàn tiền hoặc hồi sinh booking hết hạn. Có thể mở lại cửa sổ từ lịch sử tài khoản hoặc tra cứu; khách vãng lai cần OTP email để mở lại sau khi mất phiên.
+- Không tích hợp API ngân hàng/cổng thanh toán, không tự xác minh giao dịch, không dùng dữ liệu ngân hàng giả. Phương thức chuyển khoản cần đối soát thủ công.
+- `Base.metadata.create_all()` tự thêm bảng `booking_payment_requests` nếu chưa có; giữ nguyên các bảng và dữ liệu trước đó. Tài khoản MySQL cần quyền CREATE TABLE. Sao lưu database trước khi cập nhật. Đơn cũ trước V9 vẫn dùng quy trình cũ, không tự chuyển đổi trạng thái.
+- Test: `python -m pytest -q tests/test_n5_online_payment.py tests/test_n5_natural_booking.py`. Bộ test chạy trên SQLite cô lập; dùng MySQL thật để kiểm thử đồng thời và vận hành.

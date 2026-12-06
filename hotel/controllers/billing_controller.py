@@ -14,6 +14,105 @@ from hotel.models.customer_services import InvoiceCustomerSnapshot
 
 
 class BillingControllerMixin:
+    def _online_payment_access(self, db, code):
+        from hotel.models.entities import BookingPaymentRequest
+        booking = db.scalar(select(Booking).where(Booking.code == str(code).strip().upper()))
+        if booking is None:
+            raise ValueError('Không tìm thấy đơn thanh toán.')
+        if self.user:
+            user = self._require_user(db)
+            if user.role == 'customer':
+                if booking.customer.user_id != user.id:
+                    raise PermissionError('Chỉ được thanh toán đơn của chính bạn.')
+            else:
+                self._require_staff(db)
+        elif booking.code not in getattr(self, '_guest_payment_codes', set()) or booking.customer.user_id is not None:
+            raise PermissionError('Khách vãng lai cần xác minh email của đơn để tiếp tục thanh toán.')
+        row = db.get(BookingPaymentRequest, booking.id)
+        if row is None:
+            raise ValueError('Đơn này không thuộc luồng thanh toán online.')
+        return booking, row
+
+    def request_guest_payment_otp(self, code, phone):
+        from hotel.services import email_otp
+        from hotel.services.phone import phones_match
+        from hotel.models.entities import BookingPaymentRequest
+        if self.user:
+            raise PermissionError('Vui lòng dùng tài khoản của bạn.')
+        with self._session() as db:
+            b = db.scalar(select(Booking).where(Booking.code == str(code).strip().upper()))
+            if not b or b.customer.user_id or not (phones_match(b.customer.phone, phone) or b.customer.phone == str(phone).strip()) or not db.get(BookingPaymentRequest,b.id):
+                raise ValueError('Không tìm thấy đơn vãng lai đúng thông tin.')
+            email_otp.issue_otp(db,b.customer.email,'guest_payment')
+
+    def verify_guest_payment_otp(self, code, phone, otp):
+        from hotel.services import email_otp
+        from hotel.services.phone import phones_match
+        from hotel.models.entities import BookingPaymentRequest
+        if self.user:
+            raise PermissionError('Vui lòng dùng tài khoản của bạn.')
+        with self._session() as db:
+            b = db.scalar(select(Booking).where(Booking.code == str(code).strip().upper()))
+            if not b or b.customer.user_id or not (phones_match(b.customer.phone, phone) or b.customer.phone == str(phone).strip()) or not db.get(BookingPaymentRequest,b.id):
+                raise ValueError('Không tìm thấy đơn vãng lai đúng thông tin.')
+            email_otp.consume_otp(db,b.customer.email,'guest_payment',otp)
+            db.commit()
+            codes = getattr(self, '_guest_payment_codes', set())
+            codes.add(b.code)
+            self._guest_payment_codes = codes
+
+    def booking_payment_status(self, code):
+        from hotel.services import booking_payment
+        with self._session(read_committed=True) as db:
+            b, row = self._online_payment_access(db, code)
+            return booking_payment.snapshot(b,row)
+
+    def export_booking_payment_receipt(self, code, path):
+        from hotel.services import booking_payment
+        with self._session() as db:
+            b,row = self._online_payment_access(db,code)
+            if booking_payment.state(b,row) != 'verified' or not row.deposit_id:
+                raise ValueError('Chưa có phiếu thu đã xác minh.')
+            binary = pdf_service.deposit_receipt_pdf(db.get(BookingDeposit,row.deposit_id),b)
+        Path(path).write_bytes(binary)
+
+    def submit_booking_payment(self, code, method, reference=''):
+        from hotel.services import booking_payment
+        with self._session(read_committed=True) as db:
+            b, row = self._online_payment_access(db, code)
+            b, row = booking_payment.lock(db,b.id)
+            return booking_payment.submit(db,b,row,method,reference,self.user['id'] if self.user else None)
+
+    def online_payment_queue(self):
+        from hotel.models.entities import BookingPaymentRequest
+        from hotel.services import booking_payment
+        with self._session(read_committed=True) as db:
+            self._require_staff(db)
+            pairs = db.execute(select(Booking,BookingPaymentRequest).join(BookingPaymentRequest,Booking.id == BookingPaymentRequest.booking_id).order_by(Booking.id.desc())).all()
+            rows = []
+            for b,row in pairs:
+                item = booking_payment.snapshot(b,row)
+                if item['state'] == 'submitted' or (item['state'] == 'expired' and row.status == 'submitted'):
+                    item['customer'] = b.customer.full_name
+                    rows.append(item)
+            return rows
+
+    def review_booking_payment(self, booking_id, approve, amount=None, reference='', note='', send_email=True):
+        from hotel.services import booking_payment
+        with self._session(read_committed=True) as db:
+            actor = self._require_staff(db)
+            b,row = booking_payment.lock(db,int(booking_id))
+            was_verified = row.status == 'verified'
+            result = booking_payment.review(db,b,row,actor,approve,amount,reference,note)
+            if approve and not was_verified and result.get('deposit_id') and send_email:
+                try:
+                    deposit = db.get(BookingDeposit,result['deposit_id'])
+                    finance_mailer.send_deposit_confirmation(b,deposit,pdf_service.deposit_receipt_pdf(deposit,b))
+                except Exception as exc:
+                    business.log_event(db,actor,'booking.payment.email_failed',b.code + ': ' + str(exc)[:150])
+                    db.commit()
+            return result
+
     def make_invoice(self, booking_id):
         with self._session(read_committed=True) as db:
             actor = self._require_staff(db)
@@ -59,7 +158,7 @@ class BillingControllerMixin:
 
     def record_deposit(self, booking_id, amount, method, reference='', notes='', send_email=True):
         """Ghi nhận tiền đặt cọc cho đơn đặt phòng."""
-        with self._session() as db:
+        with self._session(read_committed=True) as db:
             actor = self._require_staff(db)
             booking = self._must(db, Booking, booking_id)
             deposit = finance.record_deposit(db, booking, amount, method, reference, actor, notes)
@@ -148,7 +247,7 @@ class BillingControllerMixin:
                         'reason': r.reason,
                         'date': r.created_at.strftime('%Y-%m-%d %H:%M')}
                        for r in (b.refunds if b else [])]
-            deposit_total = sum((d.amount for d in b.deposits if d.status in ('paid', 'applied')), Decimal('0')) if b else Decimal('0')
+            deposit_total = sum((d.amount for d in b.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0')) if b else Decimal('0')
             payment_total = sum((p.amount for p in inv.payments), Decimal('0'))
             refund_total = sum((r.amount for r in b.refunds if r.status == 'completed'), Decimal('0')) if b else Decimal('0')
             net_paid = max(Decimal('0'), deposit_total + payment_total - refund_total)

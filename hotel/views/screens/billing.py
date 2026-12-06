@@ -9,6 +9,35 @@ from hotel.views.components.widget_helpers import (add_tree, choice_id, error, f
 
 
 class BillingScreenMixin:
+    def _review_online_payment(self):
+        rows = self.c.online_payment_queue()
+        if not rows:
+            raise ValueError('Không có yêu cầu thanh toán online chờ đối soát.')
+        choices=[f"{r['booking_id']} - {r['code']} / {r['customer']} / {r['state']}" for r in rows]
+        selected=form_dialog(self,'Yêu cầu thanh toán online',[('booking','Chọn đơn',choices[0],choices)])
+        if selected is None: return
+        item=next(r for r in rows if r['booking_id']==choice_id(selected['booking']))
+        if item['state']=='expired':
+            values=form_dialog(self,'Đơn hết hạn · Kiểm tra khoản tiền đến muộn',[('note','Kết quả đối soát / xử lý thực tế','')])
+            if values is not None:
+                self.c.review_booking_payment(item['booking_id'],False,note=values['note'])
+                self._done('Đã lưu ghi chú xử lý. Không xác nhận phòng hoặc tự hoàn tiền.')
+            return
+        values=form_dialog(self,'Đối soát thanh toán tiền phòng',[
+            ('code','Mã đơn',item['code'],[item['code']]),
+            ('required','Số tiền cần thu',item['amount'],[item['amount']]),
+            ('method','Hình thức',item['method'],[item['method']]),
+            ('claimed','Mã khách gửi',item['reference'],[item['reference']]),
+            ('action','Kết quả kiểm tra','Chưa kiểm tra',['Chưa kiểm tra','Đã nhận đủ tiền','Từ chối']),
+            ('amount','Số tiền thực nhận (VND)',''),
+            ('reference','Mã giao dịch/phiếu thu đối soát',''),
+            ('note','Lý do từ chối','')])
+        if values is None or values['action']=='Chưa kiểm tra': return
+        approve=values['action']=='Đã nhận đủ tiền'
+        if approve and not messagebox.askyesno('Xác nhận đối soát','Bạn đã kiểm tra ngân hàng hoặc tiền mặt thực nhận? Chỉ xác nhận khi tiền thực sự đã về.',parent=self): return
+        result=self.c.review_booking_payment(item['booking_id'],approve,values['amount'],values['reference'],values['note'])
+        self._done('Đã xác minh thanh toán và xác nhận đặt phòng.' if result['state']=='verified' else 'Đã lưu kết quả đối soát.')
+
     def _invoice(self):
         row = self._chosen()
         invoice_id = self.c.make_invoice(row['id'])

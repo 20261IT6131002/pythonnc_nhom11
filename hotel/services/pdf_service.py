@@ -64,7 +64,7 @@ def invoice_pdf(invoice, customer_snapshot=None):
     rows.append(('TỔNG CỘNG', f'{invoice.total_amount:,.0f} VND'))
 
     paid = sum(p.amount for p in invoice.payments)
-    deposits = sum(d.amount for d in b.deposits if d.status in ('paid', 'applied')) if getattr(b, 'deposits', None) else 0
+    deposits = sum(d.amount for d in b.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')) if getattr(b, 'deposits', None) else 0
     refunds = sum(r.amount for r in b.refunds if r.status == 'completed') if getattr(b, 'refunds', None) else 0
 
     if deposits:

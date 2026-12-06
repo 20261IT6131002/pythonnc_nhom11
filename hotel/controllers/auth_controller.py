@@ -11,6 +11,7 @@ from hotel.controllers.utils import vnd
 
 class AuthControllerMixin:
     def login(self, username, password):
+        self._guest_payment_codes = set()
         self.user = None
         with self._session() as db:
             self.user = auth.authenticate(db, username, password)
@@ -62,4 +63,5 @@ class AuthControllerMixin:
                     'requires_password_change': bool(user.must_change_password)}
 
     def logout(self):
+        self._guest_payment_codes = set()
         self.user = None

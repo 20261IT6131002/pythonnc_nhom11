@@ -18,9 +18,9 @@ class BookingsControllerMixin:
         with self._session() as db:
             email_otp.issue_otp(db, email, 'guest_booking')
 
-    def book(self, values):
+    def book(self, values, *, online_payment=False):
         start, end = date.fromisoformat(values['checkin']), date.fromisoformat(values['checkout'])
-        with self._session(read_committed=bool(values.get('promotion_code'))) as db:
+        with self._session(read_committed=True) as db:
             actor, selected_customer = None, None
             name, phone, email = values['name'], values['phone'], values.get('email', '')
             if self.user:
@@ -56,23 +56,35 @@ class BookingsControllerMixin:
                 checkin=start, checkout=end, guests=catalog.positive_int(values['guests'], 1, 30),
                 notes=values.get('notes', ''), status='confirmed' if actor else 'pending',
                 actor_id=actor, customer_id=selected_customer,
-                promotion_code=values.get('promotion_code', ''))
+                promotion_code=values.get('promotion_code', ''),
+                expected_nightly_price=values.get('nightly_price'), online_payment=online_payment and not actor)
+            if online_payment and not actor and not self.user:
+                codes = getattr(self, '_guest_payment_codes', set())
+                codes.add(booking.code)
+                self._guest_payment_codes = codes
             return booking.code
 
     def lookup(self, code, phone):
         with self._session() as db:
             booking = db.scalar(select(Booking).where(Booking.code == str(code).strip().upper()))
-            if not booking or booking.customer.phone != str(phone).strip():
+            if not booking or not (phones_match(booking.customer.phone, phone) or booking.customer.phone == str(phone).strip()):
                 raise ValueError('Không tìm thấy đơn đúng mã và số điện thoại.')
-            dep_total = sum((d.amount for d in booking.deposits if d.status in ('paid', 'applied')), Decimal('0')) if getattr(booking, 'deposits', None) else Decimal('0')
+            from hotel.models.entities import BookingPaymentRequest
+            request = db.get(BookingPaymentRequest, booking.id)
+            dep_total = sum((d.amount for d in booking.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0')) if getattr(booking, 'deposits', None) else Decimal('0')
             has_inv = booking.invoice is not None
             inv_due = business.invoice_due(booking.invoice) if has_inv else None
+            from hotel.services import booking_payment
+            payment_state = booking_payment.state(booking, request) if request else None
             return {
                 'id': booking.id,
                 'code': booking.code, 'room': booking.room.number,
                 'checkin': str(booking.checkin_date), 'checkout': str(booking.checkout_date),
-                'status': booking.status, 'customer': booking.customer.full_name,
+                'status': business.effective_booking_status(booking), 'customer': booking.customer.full_name,
                 'deposit': vnd(dep_total),
+                'online_payment': bool(request),
+                'online_payment_state': payment_state,
+                'room_total': vnd(request.amount) if request else None,
                 'has_invoice': has_inv,
                 'invoice_id': booking.invoice.id if has_inv else None,
                 'total_amount': vnd(booking.invoice.total_amount) if has_inv else None,

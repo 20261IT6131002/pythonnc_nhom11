@@ -86,7 +86,7 @@ def find_rooms(db: Session, checkin=None, checkout=None, room_type_id=None, gues
 def log_event(db, actor_id, action, details=''):
     db.add(AuditLog(actor_id=actor_id, action=action, details=str(details)[:300]))
 
-def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkout, guests, notes='', status='pending', actor_id=None, customer_id=None, promotion_code=''):
+def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkout, guests, notes='', status='pending', actor_id=None, customer_id=None, promotion_code='', expected_nightly_price=None, online_payment=False):
     dates_in_order(checkin, checkout)
     name, phone = str(name).strip(), str(phone).strip()
     if len(name) < 2 or not 8 <= len(phone) <= 20:
@@ -100,6 +100,8 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
     room = db.scalar(select(Room).where(Room.id == room_id).with_for_update())
     if room is None or not room.active:
         raise ValueError('Phòng không tồn tại hoặc đã ngừng hoạt động.')
+    if expected_nightly_price is not None and money(expected_nightly_price) != room.room_type.nightly_price:
+        raise ValueError('Giá phòng đã thay đổi. Vui lòng nhận báo giá mới.')
     if guests > room.room_type.capacity:
         raise ValueError('Số khách vượt quá sức chứa của phòng.')
     if db.scalar(conflicting_query(room.id, checkin, checkout)) is not None:
@@ -117,11 +119,16 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
         checkin_date=checkin, checkout_date=checkout, guests=guests, nightly_price=room.room_type.nightly_price,
         notes=notes.strip()[:1000], status=status)
     db.add(booking)
+    discount = Decimal('0')
     if str(promotion_code).strip():
         from hotel.services.promotions import redeem
 
         db.flush()
-        redeem(db, booking.id, promotion_code, actor_id, commit=False)
+        discount = redeem(db, booking.id, promotion_code, actor_id, commit=False)
+    if online_payment:
+        from hotel.services.booking_payment import create_request
+        db.flush()
+        create_request(db, booking, discount)
     log_event(db, actor_id, 'booking.create', booking.code)
     db.commit()
     db.refresh(booking)
@@ -129,6 +136,14 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
 
 def change_booking_status(db, booking, new_status, actor_id):
     transitions={'pending':{'confirmed','cancelled'}, 'confirmed':{'checked_in','cancelled'}, 'checked_in':{'checked_out'}, 'checked_out':set(), 'cancelled':set()}
+    from hotel.models.entities import BookingPaymentRequest
+    # Recheck status under lock, including requests awaiting actual payment.
+    booking = db.scalar(select(Booking).where(Booking.id == booking.id).with_for_update().execution_options(populate_existing=True))
+    request = db.scalar(select(BookingPaymentRequest).where(BookingPaymentRequest.booking_id == booking.id).with_for_update())
+    if request and new_status == 'confirmed' and request.status != 'verified':
+        raise ValueError('Cần đối soát thanh toán online trước khi xác nhận đặt phòng.')
+    if request and new_status == 'cancelled' and request.status == 'submitted':
+        raise ValueError('Đơn đã gửi đối soát; cần lễ tân xử lý khoản tiền trước khi hủy.')
     current_status = effective_booking_status(booking)
     if current_status == 'expired':
         if new_status != 'cancelled':
@@ -181,7 +196,7 @@ def add_service_usage(db, booking, service, quantity, actor_id):
 def invoice_due(invoice):
     paid = sum((p.amount for p in invoice.payments), Decimal('0'))
     if invoice.booking and getattr(invoice.booking, 'deposits', None):
-        paid += sum((d.amount for d in invoice.booking.deposits if d.status in ('paid', 'applied')), Decimal('0'))
+        paid += sum((d.amount for d in invoice.booking.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0'))
     if invoice.booking and getattr(invoice.booking, 'refunds', None):
         refunded = sum((r.amount for r in invoice.booking.refunds if r.status == 'completed'), Decimal('0'))
         paid = max(Decimal('0'), paid - refunded)
@@ -226,9 +241,11 @@ def record_payment(db, invoice, amount, method, reference, actor_id):
         raise ValueError('Số tiền phải lớn hơn 0 và không vượt số tiền còn thiếu.')
     if method not in {'cash','bank_transfer','card_manual'}:
         raise ValueError('Phương thức thanh toán không hợp lệ.')
-    db.add(Payment(invoice_id=invoice.id, amount=amount, method=method, reference=str(reference)[:100], recorded_by=actor_id))
+    payment = Payment(invoice_id=invoice.id, amount=amount, method=method, reference=str(reference)[:100], recorded_by=actor_id)
+    db.add(payment)
     log_event(db,actor_id,'payment.record',f'{invoice.id} - {amount}')
     db.commit()
+    return payment
 
 def revenue_summary(db,date_from,date_to):
     if date_from>date_to:

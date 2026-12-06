@@ -129,6 +129,13 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
                 text(section, f"{row['code']} · Phòng {row['room']} · "
                      f"{row['checkin']} → {row['checkout']} · {row['status']}",
                      10, INK, WHITE).pack(anchor='w', pady=4)
+                if row['status'] == 'pending' and row.get('online_payment'):
+                    def resume(code=row['code']):
+                        try:
+                            from hotel.views.components.booking_payment import show_booking_payment
+                            show_booking_payment(self,self.c,code)
+                        except Exception as exc: error(self,exc)
+                    solid_button(section,'Tiếp tục thanh toán',resume,light=True).pack(anchor='w',pady=(0,5))
             if not bookings:
                 text(section, 'Chưa có đặt phòng được liên kết với tài khoản.',
                      10, MUTED, WHITE).pack(anchor='w')

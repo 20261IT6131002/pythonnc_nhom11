@@ -39,10 +39,10 @@ class AdminReportsMixin:
                 child.destroy()
 
             cards = [
-                ('Doanh thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
+                ('Thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
                 ('Tiền đặt cọc nhận vào', rep['deposits_total'], f"{rep['deposits_count']} GD cọc"),
-                ('Tiền đã hoàn lại (Refund)', f"-{rep['refunds_total']}", f"{rep['refunds_count']} GD hoàn"),
-                ('DOANH THU THUẦN', rep['net_revenue'], 'Tổng thu trừ hoàn tiền'),
+                ('Tiền đã hoàn lại (Refund)', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
+                ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng thu trừ hoàn tiền'),
                 ('Công nợ còn thiếu', rep['total_due'], f"{rep['invoices_count']} HĐ trong kỳ"),
             ]
 
@@ -51,7 +51,7 @@ class AdminReportsMixin:
                                 highlightthickness=1, padx=12, pady=10)
                 cell.grid(row=0, column=idx, sticky='nsew', padx=4)
                 text(cell, label, 8, MUTED, WHITE, 'bold').pack(anchor='w')
-                is_net = label == 'DOANH THU THUẦN'
+                is_net = label == 'THỰC THU THUẦN'
                 is_refund = label.startswith('Tiền đã hoàn')
                 color = '#2e7d32' if is_net else ('#c45c60' if is_refund else NAVY)
                 text(cell, str(val), 14 if is_net else 13, color, WHITE, 'bold').pack(anchor='w', pady=(4, 3))

@@ -13,6 +13,9 @@ FIELDS = [
     ('hotel_phone', 'Điện thoại'),
     ('checkin_time', 'Giờ nhận phòng (HH:MM)'),
     ('checkout_time', 'Giờ trả phòng (HH:MM)'),
+    ('bank_name', 'Ngân hàng nhận thanh toán'),
+    ('bank_account', 'Số tài khoản nhận tiền'),
+    ('bank_holder', 'Tên chủ tài khoản'),
 ]
 
 

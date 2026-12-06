@@ -7,23 +7,20 @@ from hotel.views.components.theme import (
 
 
 NAV_GROUPS = [
-    ('TỔNG QUAN', [('dashboard', '◫   Dashboard')]),
-    ('NGHIỆP VỤ', [('bookings', '▦   Đặt phòng'), ('rooms', '▤   Quản lý phòng'),
-                  ('calendar', '▦   Lịch phòng'), ('types', '◇   Loại phòng & giá'),
-                  ('customers', '♙   Hồ sơ khách hàng'), ('staying', '♙   Khách đang lưu trú'),
-                  ('services', '✦   Dịch vụ'), ('service_orders', '☑   Yêu cầu dịch vụ'),
-                  ('promotions', '◇   Khuyến mãi'),
-                  ('invoices', '▣   Hóa đơn & thanh toán')]),
-    ('QUẢN TRỊ', [('reports', '◴   Báo cáo doanh thu'), ('users', '♧   Tài khoản'),
-                 ('links', '☑   Duyệt lịch sử khách'),
-                 ('logs', '≡   Nhật ký thao tác'), ('settings', '⚙   Cấu hình khách sạn')]),
-    ('KHÁC', [('chat', '✦   Tư vấn tự động')]),
+    ('LỄ TÂN', [('dashboard','Tổng quan hôm nay'), ('bookings','Đặt / nhận / trả phòng'), ('calendar','Lịch phòng'), ('staying','Khách đang lưu trú')]),
+    ('TRA CỨU', [('rooms','Danh sách phòng'), ('types','Loại phòng & giá'), ('customers','Hồ sơ khách hàng')]),
+    ('DỊCH VỤ', [('service_orders','Yêu cầu dịch vụ'), ('services','Danh mục dịch vụ'), ('promotions','Khuyến mãi')]),
+    ('THANH TOÁN', [('invoices','Hóa đơn & thanh toán'), ('deposits','Đặt cọc'), ('refunds','Hoàn tiền')]),
+    ('HỖ TRỢ', [('chat','Trợ lý lễ tân')]),
 ]
 
 
 def build_sidebar(view, app, allowed_tabs):
     """Sidebar có vùng menu cuộn, phù hợp cả màn hình laptop thấp."""
-    left = tk.Frame(view, bg=SIDEBAR, width=252)
+    if getattr(view, 'admin', False):
+        from hotel.views.admin.admin_workspace import build_admin_sidebar
+        return build_admin_sidebar(view, app, allowed_tabs)
+    left = tk.Frame(view, bg=SIDEBAR, width=228)
     left.pack(side='left', fill='y')
     left.pack_propagate(False)
     logo = brand(left, on_dark=True)
@@ -81,12 +78,12 @@ def build_sidebar(view, app, allowed_tabs):
             continue
         tk.Label(content, text=heading, fg='#7e9db6', bg=SIDEBAR,
                  font=(FONT, 9, 'bold'), anchor='w').pack(fill='x', padx=25,
-                                                         pady=(12, 5))
+                                                         pady=(7, 3))
         for key, label in entries:
             button = tk.Button(content, text=label, font=(FONT, 10, 'bold'),
                                bg=SIDEBAR, fg='#c3d4e2', activebackground=SIDEBAR_HOVER,
                                activeforeground=WHITE, relief='flat', bd=0, anchor='w',
-                               cursor='hand2', padx=19, pady=8,
+                               cursor='hand2', padx=14, pady=5,
                                command=lambda tab=key: view._on_nav(tab))
             button.pack(fill='x', padx=10, pady=1)
             buttons[key] = button

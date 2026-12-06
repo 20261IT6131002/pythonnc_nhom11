@@ -61,15 +61,21 @@ class CatalogControllerMixin:
                         for x in repo.customers()]
             if kind == 'bookings':
                 rows = []
+                from hotel.models.entities import BookingPaymentRequest
+                from hotel.services import booking_payment
                 for x in repo.bookings():
-                    dep = sum((d.amount for d in x.deposits if d.status in ('paid', 'applied')), Decimal('0')) if getattr(x, 'deposits', None) else Decimal('0')
+                    request = db.get(BookingPaymentRequest,x.id)
+                    dep = sum((d.amount for d in x.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0')) if getattr(x, 'deposits', None) else Decimal('0')
                     deposit_label = f"Đã cọc {vnd(dep)}" if dep > 0 else "Chưa cọc"
+                    if request:
+                        pay_state=booking_payment.state(x,request)
+                        deposit_label={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','rejected':'Chưa xác minh','verified':f'Đã thu {vnd(dep)}','expired':'Hết hạn','cancelled':'Đã hủy'}.get(pay_state,deposit_label)
                     rows.append({
                         'id': x.id, 'code': x.code, 'customer': x.customer.full_name,
                         'phone': x.customer.phone, 'customer_id': x.customer_id,
                         'room': x.room.number,
                         'checkin': str(x.checkin_date), 'checkout': str(x.checkout_date),
-                        'guests': x.guests, 'status': x.status,
+                        'guests': x.guests, 'status': business.effective_booking_status(x),
                         'deposit': deposit_label,
                         'estimate': vnd(x.nightly_price * (x.checkout_date - x.checkin_date).days)
                     })
@@ -83,7 +89,7 @@ class CatalogControllerMixin:
                 for x in repo.invoices():
                     b = x.booking
                     due = business.invoice_due(x)
-                    dep_total = sum((d.amount for d in b.deposits if d.status in ('paid', 'applied')), Decimal('0')) if b and getattr(b, 'deposits', None) else Decimal('0')
+                    dep_total = sum((d.amount for d in b.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0')) if b and getattr(b, 'deposits', None) else Decimal('0')
                     paid_total = x.total_amount - due
                     status = 'Đã thanh toán đủ' if due == 0 else f'Còn thiếu {vnd(due)}'
                     rows.append({
@@ -130,6 +136,35 @@ class CatalogControllerMixin:
                 return [{'id': x.id, 'date': str(x.created_at), 'actor': x.actor_id or '-',
                          'action': x.action, 'details': x.details} for x in repo.logs()]
             raise ValueError('Loại bảng không hợp lệ.')
+
+    def admin_overview(self):
+        """Admin snapshot from real hotel data; no new schema or duplicate billing."""
+        from sqlalchemy import func
+        from hotel.services import finance, booking_payment
+        from hotel.models.common import hotel_today
+        from hotel.models.entities import BookingPaymentRequest
+        with self._session() as db:
+            self._require_staff(db, admin=True)
+            today = hotel_today()
+            total = db.scalar(select(func.count()).select_from(Room).where(Room.active.is_(True))) or 0
+            occupied = db.scalar(select(func.count(func.distinct(Booking.room_id))).join(Room, Room.id == Booking.room_id).where(Room.active.is_(True), Booking.status == 'checked_in')) or 0
+            arrivals = db.scalar(select(func.count()).select_from(Booking).where(Booking.checkin_date == today, Booking.status == 'confirmed')) or 0
+            departures = db.scalar(select(func.count()).select_from(Booking).where(Booking.checkout_date <= today, Booking.status == 'checked_in')) or 0
+            pending = sum(business.effective_booking_status(b) == 'pending' for b in db.scalars(select(Booking).where(Booking.status == 'pending')).all())
+            report = finance.comprehensive_financial_report(db, today, today)
+            payment_queue = sum(booking_payment.state(b, row) in ('submitted', 'expired')
+                                for b, row in db.execute(select(Booking, BookingPaymentRequest).join(BookingPaymentRequest, Booking.id == BookingPaymentRequest.booking_id).where(BookingPaymentRequest.status == 'submitted')).all())
+            recent = db.scalars(select(Booking).order_by(Booking.id.desc()).limit(10)).all()
+            return {'rooms': total, 'occupied': occupied, 'occupancy': f'{occupied / total * 100:.1f}%' if total else '—',
+                    'net': vnd(report['net_revenue']), 'payment_queue': payment_queue, 'arrivals': arrivals, 'departures': departures, 'pending': pending,
+                    'recent': [{'id': b.id, 'code': b.code, 'customer': b.customer.full_name, 'room': b.room.number,
+                                'status': business.effective_booking_status(b)} for b in recent]}
+
+    def frontdesk_overview(self):
+        from hotel.services.frontdesk import snapshot
+        with self._session() as db:
+            self._require_staff(db)
+            return snapshot(db)
 
     def dashboard(self):
         with self._session() as db:

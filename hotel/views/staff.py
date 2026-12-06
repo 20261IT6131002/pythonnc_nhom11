@@ -53,19 +53,27 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         user = controller.user
         text(header, f"{user['name']}  ({user['role']})", 10, INK, WHITE,
              'bold').pack(side='right', padx=16)
-        self.body = ttk.Frame(main, padding=(32, 28), style='Page.TFrame')
+        self.body = ttk.Frame(main, padding=(20, 16), style='Page.TFrame')
         self.body.pack(fill='both', expand=True)
         self.tree = None
         self.rows = []
         self.render('dashboard')
 
     def _on_nav(self, tab):
+        if self.admin:
+            self._admin_booking_advanced = False
+        if not self.admin:
+            self._desk_advanced = False
         self.current_tab = tab
         self.render(tab)
 
     def render(self, tab=None):
         tab = tab or self.current_tab
+        if tab not in self.tabs:
+            raise PermissionError('Trang không thuộc quyền truy cập.')
         self.current_tab = tab
+        if self.admin and hasattr(self, '_admin_nav_sync'):
+            self._admin_nav_sync(tab)
         for key, button in self.nav_buttons.items():
             button.configure(bg=SIDEBAR_HOVER if key == tab else SIDEBAR,
                              fg=WHITE if key == tab else '#c3d4e2')
@@ -74,13 +82,30 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.tree, self.rows = None, []
         text(self.body, 'BẢNG ĐIỀU KHIỂN' if tab == 'dashboard' else TAB_NAMES[tab].upper(),
              9, '#a68255', BACKGROUND, 'bold').pack(anchor='w', pady=(1, 7))
-        title = 'Chào mừng trở lại 👋' if tab == 'dashboard' else TAB_NAMES[tab]
+        title = ('Tổng quan khách sạn' if self.admin else 'Công việc hôm nay') if tab == 'dashboard' else TAB_NAMES[tab]
+        if self.admin and tab == 'bookings':
+            title = 'Đặt phòng & lưu trú'
+        elif self.admin and tab == 'chat':
+            title = 'Trợ lý quản trị'
+        if not self.admin and tab == 'chat':
+            title = 'Trợ lý lễ tân'
         text(self.body, title, 23, NAVY, BACKGROUND, 'bold').pack(anchor='w')
         text(self.body, PAGE_DESCRIPTIONS[tab], 10, MUTED, BACKGROUND).pack(
-            anchor='w', pady=(7, 24))
+            anchor='w', pady=(5, 12))
         try:
             if tab == 'dashboard':
-                self._dashboard()
+                if self.admin:
+                    from hotel.views.admin.admin_workspace import admin_dashboard
+                    admin_dashboard(self)
+                else:
+                    from hotel.views.receptionist.frontdesk import dashboard
+                    dashboard(self)
+            elif tab == 'bookings' and self.admin and not getattr(self, '_admin_booking_advanced', False):
+                from hotel.views.admin.admin_workspace import admin_bookings
+                admin_bookings(self)
+            elif tab == 'bookings' and not self.admin and not getattr(self,'_desk_advanced',False):
+                from hotel.views.receptionist.frontdesk import bookings
+                bookings(self)
             elif tab == 'calendar':
                 self._calendar()
             elif tab == 'reports':
@@ -141,6 +166,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         bar = ttk.Frame(panel)
         bar.pack(fill='x', pady=(0, 10))
         self._button(bar, 'Làm mới', lambda: self.render())
+        if tab == 'bookings':
+            self._button(bar, 'Về danh sách', lambda: self._on_nav('bookings'))
         if tab == 'types' and self.admin:
             self._button(bar, 'Thêm loại phòng', lambda: self._edit_type(False), True)
             self._button(bar, 'Sửa loại phòng', lambda: self._edit_type(True))
@@ -163,6 +190,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(extra, 'Yêu cầu dịch vụ', lambda: self._request_service(True))
             self._button(extra, 'Áp dụng khuyến mãi', self._apply_promotion)
             self._button(extra, 'Ghi nhận đặt cọc', self._booking_deposit)
+            self._button(extra, 'Đối soát online', self._review_online_payment, True)
             self._button(extra, 'Hoàn tiền', self._booking_refund)
         elif tab == 'staying':
             self._button(bar, 'Danh sách người lưu trú', self._booking_guests, True)
@@ -184,6 +212,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(bar, 'Sửa / bật tắt', lambda: self._edit_service(True))
         elif tab == 'deposits':
             self._button(bar, 'Thu tiền cọc', self._record_deposit, True)
+            self._button(bar, 'Đối soát online', self._review_online_payment, True)
             self._button(bar, 'Xuất phiếu cọc PDF', self._deposit_pdf)
             self._button(bar, 'Gửi email phiếu cọc', self._deposit_email)
             self._button(bar, 'Hoàn cọc', self._refund_deposit)
@@ -193,11 +222,25 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(bar, 'Gửi hóa đơn Email', self._invoice_email)
             self._button(bar, 'Chi tiết hóa đơn', self._invoice_details)
             self._button(bar, 'Hoàn tiền', self._refund_invoice)
+            if not self.admin:
+                extra = ttk.Frame(panel); extra.pack(fill='x', pady=(0, 6))
+                def back_to_booking():
+                    code = self._chosen()['code']
+                    match = next((r for r in self.c.table('bookings') if r['code']==code), None)
+                    if not match: raise ValueError('Không tìm thấy đơn đặt phòng.')
+                    self._desk_selected = str(match['id']); self._desk_filter = 'all'; self._desk_query = code
+                    self._on_nav('bookings')
+                self._button(extra, 'Quay lại đơn đặt phòng', back_to_booking)
         elif tab == 'refunds':
             self._button(bar, 'Ghi nhận hoàn tiền', self._record_refund, True)
             self._button(bar, 'Xuất phiếu hoàn PDF', self._refund_pdf)
             self._button(bar, 'Gửi email hoàn tiền', self._refund_email)
         self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows)
+        if not self.admin and tab == 'invoices':
+            iid = str(getattr(self,'_desk_invoice_id',''))
+            if iid and self.tree.exists(iid):
+                self.tree.selection_set(iid); self.tree.see(iid)
+            self._desk_invoice_id = None
         if tab == 'service_orders':
             ttk.Label(panel, text=f'Đang hiển thị {len(self.rows)} yêu cầu, tối đa 500 dòng theo bộ lọc.').pack(
                 anchor='w', pady=(6, 0))

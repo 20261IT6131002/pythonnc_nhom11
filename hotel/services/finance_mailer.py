@@ -55,8 +55,9 @@ def send_invoice_notification(invoice: Invoice, pdf_bytes: bytes | None = None,
     customer_name = customer_snapshot.full_name if customer_snapshot else (booking.customer.full_name if booking.customer else '')
     subject = f"[GrandStay] Hóa đơn thanh toán #{booking.code}"
     paid_total = sum((p.amount for p in invoice.payments), Decimal('0'))
-    deposit_total = sum((d.amount for d in booking.deposits if d.status == 'paid'), Decimal('0'))
-    total_paid = paid_total + deposit_total
+    deposit_total = sum((d.amount for d in booking.deposits if d.status in ('paid','applied','refunded','forfeited')), Decimal('0'))
+    refund_total = sum((r.amount for r in booking.refunds if r.status == 'completed'), Decimal('0'))
+    total_paid = max(Decimal('0'), paid_total + deposit_total - refund_total)
     due_amount = max(Decimal('0'), invoice.total_amount - total_paid)
     status_str = "ĐÃ THANH TOÁN ĐỦ" if due_amount == 0 else f"CÒN THIẾU {due_amount:,.0f} VND"
 
@@ -72,6 +73,7 @@ def send_invoice_notification(invoice: Invoice, pdf_bytes: bytes | None = None,
         f"  - TỔNG CỘNG: {invoice.total_amount:,.0f} VND\n"
         f"  - Đã đặt cọc: {deposit_total:,.0f} VND\n"
         f"  - Đã thanh toán: {paid_total:,.0f} VND\n"
+        f"  - Đã hoàn tiền: {refund_total:,.0f} VND\n"
         f"  - Còn thiếu: {due_amount:,.0f} VND\n"
         f"  - Tình trạng: {status_str}\n\n"
         f"Chi tiết đầy đủ các mục chi tiêu được đính kèm trong tệp PDF dưới đây.\n\n"

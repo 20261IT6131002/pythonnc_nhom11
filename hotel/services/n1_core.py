@@ -22,6 +22,9 @@ SETTING_FIELDS = {
     'hotel_phone': ('Số điện thoại', 30),
     'checkin_time': ('Giờ nhận phòng', 5),
     'checkout_time': ('Giờ trả phòng', 5),
+    'bank_name': ('Ngân hàng nhận tiền', 120),
+    'bank_account': ('Số tài khoản', 80),
+    'bank_holder': ('Chủ tài khoản', 120),
 }
 
 

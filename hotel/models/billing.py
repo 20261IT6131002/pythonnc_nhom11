@@ -71,3 +71,24 @@ class Refund(Base):
     deposit: Mapped['BookingDeposit | None'] = relationship('BookingDeposit', back_populates='refunds')
     recorder: Mapped['User'] = relationship('User')
 
+
+
+class BookingPaymentRequest(Base):
+    """Online room prepayment: a request is not a received payment."""
+    __tablename__ = 'booking_payment_requests'
+    booking_id: Mapped[int] = mapped_column(ForeignKey('bookings.id'), primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12,2))
+    room_amount: Mapped[Decimal] = mapped_column(Numeric(12,2))
+    discount: Mapped[Decimal] = mapped_column(Numeric(12,2), default=0)
+    status: Mapped[str] = mapped_column(String(20), default='awaiting')
+    method: Mapped[str] = mapped_column(String(32), default='')
+    reference: Mapped[str] = mapped_column(String(100), default='')
+    verified_reference: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    bank_name: Mapped[str] = mapped_column(String(120), default='')
+    bank_account: Mapped[str] = mapped_column(String(80), default='')
+    bank_holder: Mapped[str] = mapped_column(String(120), default='')
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    deposit_id: Mapped[int | None] = mapped_column(ForeignKey('booking_deposits.id'), unique=True, nullable=True)
+    review_note: Mapped[str] = mapped_column(String(500), default='')

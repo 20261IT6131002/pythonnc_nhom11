@@ -72,6 +72,9 @@ class GrandStayApp(tk.Tk):
             raise PermissionError('Trang tài khoản chỉ dành cho khách hàng.')
         from hotel.views.guest import GuestView
         self._replace(GuestView)
+        if getattr(self.controller, "_chat_booking_handoff", None):
+            view = self.host.winfo_children()[0]
+            view.after(100, view.ask)
 
     def show_guest(self):
         self.controller.logout()

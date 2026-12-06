@@ -84,9 +84,9 @@ class CustomerRoomsMixin:
                 if otp_values is None:
                     return
                 value['guest_otp'] = otp_values['otp']
-            code = self.c.book(value)
-            success(self, f'Đã tiếp nhận yêu cầu đặt phòng!\n\nMã đặt phòng: {code}\n'
-                          'Lưu mã này và số điện thoại để tra cứu. Lễ tân sẽ xác nhận yêu cầu.')
+            code = self.c.book(value, online_payment=True)
+            from hotel.views.components.booking_payment import show_booking_payment
             self.show_rooms()
+            show_booking_payment(self, self.c, code)
         except Exception as exc:
             error(self, exc)

@@ -66,6 +66,9 @@ def redeem(db, booking_id, code, actor_id=None, *, commit=True):
         authorize_booking(db, booking, actor_id)
     if booking_hold_expired(booking):
         raise ValueError('Đơn giữ phòng đã hết hạn, không thể áp dụng khuyến mãi.')
+    from hotel.models.entities import BookingPaymentRequest
+    if db.get(BookingPaymentRequest, booking.id):
+        raise ValueError('Giá đơn thanh toán online đã chốt; mã khuyến mãi cần nhập trước khi đặt.')
     code = normalize_code(code)
     previous = db.scalar(select(BookingPromotion).where(
         BookingPromotion.booking_id == booking.id).with_for_update())

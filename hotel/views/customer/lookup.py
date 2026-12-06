@@ -7,7 +7,7 @@ from hotel.views.components.widget_helpers import (add_tree, choice_id, error, f
 
 
 class CustomerLookupMixin:
-    def show_lookup(self):
+    def show_lookup(self, booking_code="", phone=""):
         self._clear()
         self._banner('GRANDSTAY RESERVATION', 'Tra cứu đặt phòng',
                      'Nhập mã đơn và số điện thoại đã sử dụng khi đặt phòng.')
@@ -18,7 +18,7 @@ class CustomerLookupMixin:
         text(card, 'Tra cứu đặt phòng của bạn', 17, NAVY, WHITE, 'bold').pack(anchor='w')
         text(card, 'Thông tin đặt phòng được bảo vệ bằng mã đơn và số điện thoại.',
              10, MUTED, WHITE).pack(anchor='w', pady=(6, 22))
-        code_var, phone_var = tk.StringVar(), tk.StringVar()
+        code_var, phone_var = tk.StringVar(value=booking_code), tk.StringVar(value=phone)
         for label, var in [('Mã đặt phòng', code_var), ('Số điện thoại', phone_var)]:
             text(card, label, 10, INK, WHITE, 'bold').pack(anchor='w', pady=(10, 6))
             ttk.Entry(card, textvariable=var).pack(fill='x', ipady=7)
@@ -36,11 +36,29 @@ class CustomerLookupMixin:
                          f"Trạng thái đơn: {booking['status']}",
                          f"Tiền đặt cọc: {booking['deposit']}",
                          f"Thanh toán: {booking['payment_status']}"]
+                if booking.get('online_payment'):
+                    states={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh thanh toán tiền phòng','rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy'}
+                    lines.append('Thanh toán tiền phòng: '+states.get(booking['online_payment_state'],'')+' · '+booking['room_total'])
                 if booking.get('has_invoice'):
                     lines.append(f"Tổng hóa đơn: {booking['total_amount']}")
                 for line in lines:
                     text(result, line, 11, NAVY, WHITE).pack(anchor='w', pady=4)
 
+                if booking.get('online_payment'):
+                    def open_payment():
+                        from hotel.views.components.booking_payment import show_booking_payment
+                        try:
+                            if not self.c.user:
+                                try:
+                                    self.c.booking_payment_status(booking['code'])
+                                except PermissionError:
+                                    self.c.request_guest_payment_otp(booking['code'],phone_var.get())
+                                    otp=form_dialog(self,'Xác minh email của đơn',[('otp','OTP gửi tới email đặt phòng','')])
+                                    if otp is None: return
+                                    self.c.verify_guest_payment_otp(booking['code'],phone_var.get(),otp['otp'])
+                            show_booking_payment(self,self.c,booking['code'],on_verified=lambda _: lookup())
+                        except Exception as exc: error(self,exc)
+                    solid_button(result,'Thanh toán / kiểm tra đối soát →',open_payment).pack(anchor='w',pady=(10,0))
                 if booking.get('has_invoice'):
                     def download_invoice():
                         path = filedialog.asksaveasfilename(

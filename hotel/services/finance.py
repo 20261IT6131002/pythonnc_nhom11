@@ -9,15 +9,15 @@ from sqlalchemy.orm import Session
 from hotel.models.entities import (AuditLog, Booking, BookingDeposit, Customer,
                                    HotelService, Invoice, Payment, Refund, Room,
                                    RoomType, ServiceUsage, User)
-from hotel.models.common import utc_now
+from hotel.models.common import utc_now, hotel_date_bounds, hotel_local_time
 from hotel.services.business import log_event, money
 
 
 def booking_deposits_total(booking: Booking) -> Decimal:
-    """Tổng tiền cọc còn hiệu lực (chưa bị hoàn trả)."""
+    """Tổng tiền đã thu ban đầu, kể cả khoản sau đó đã hoàn; trừ hoàn tiền riêng."""
     if not booking or not booking.deposits:
         return Decimal('0')
-    return sum((d.amount for d in booking.deposits if d.status in ('paid', 'applied')), Decimal('0'))
+    return sum((d.amount for d in booking.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0'))
 
 
 def booking_payments_total(booking: Booking) -> Decimal:
@@ -56,14 +56,26 @@ def calculate_suggested_deposit(booking: Booking, percentage: int = 30) -> Decim
 
 def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
                    method: str, reference: str = '', actor_id: int | None = None,
-                   notes: str = '') -> BookingDeposit:
+                   notes: str = '', *, online_verification=False, commit=True) -> BookingDeposit:
     """Ghi nhận tiền đặt cọc cho đơn đặt phòng."""
-    booking = db.scalar(select(Booking).where(Booking.id == booking.id).with_for_update())
+    # Same room lock as create_booking prevents reviving a conflicting hold.
+    room_id = booking.room_id
+    db.scalar(select(Room).where(Room.id == room_id).with_for_update())
+    booking = db.scalar(select(Booking).where(Booking.id == booking.id).with_for_update().execution_options(populate_existing=True))
     if not booking:
         raise ValueError('Không tìm thấy đơn đặt phòng.')
     if booking.status in ('checked_out', 'cancelled'):
         raise ValueError('Không thể nhận cọc cho đơn đã trả phòng hoặc đã hủy.')
 
+    from hotel.services.business import booking_hold_expired, conflicting_query
+    from hotel.models.entities import BookingPaymentRequest
+    if booking_hold_expired(booking):
+        raise ValueError('Đơn giữ phòng đã hết hạn. Không thể thu cọc.')
+    request = db.get(BookingPaymentRequest, booking.id)
+    if request and not online_verification:
+        raise ValueError('Đơn online cần xử lý tại chức năng Đối soát thanh toán.')
+    if booking.status == 'pending' and db.scalar(conflicting_query(room_id, booking.checkin_date, booking.checkout_date).where(Booking.id != booking.id)) is not None:
+        raise ValueError('Phòng đã có đơn đặt trùng.')
     amount = money(amount)
     if amount <= 0:
         raise ValueError('Số tiền đặt cọc phải lớn hơn 0.')
@@ -95,8 +107,10 @@ def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
         log_event(db, actor_id, 'booking.status', f'{booking.code}: confirmed (sau khi nhận cọc)')
 
     log_event(db, actor_id, 'deposit.record', f'Đơn {booking.code} - Cọc {amount:,.0f} VND ({method})')
-    db.commit()
-    db.refresh(deposit)
+    db.flush()
+    if commit:
+        db.commit()
+        db.refresh(deposit)
     return deposit
 
 
@@ -209,43 +223,42 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
     if date_from > date_to:
         raise ValueError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
 
-    d1_iso = date_from.isoformat()
-    d2_iso = date_to.isoformat()
+    d1_utc, d2_utc = hotel_date_bounds(date_from, date_to)
 
     # 1. Các khoản thanh toán hóa đơn
     payments = db.scalars(
         select(Payment)
-        .where(func.date(Payment.created_at) >= d1_iso,
-               func.date(Payment.created_at) <= d2_iso)
+        .where(Payment.created_at >= d1_utc,
+               Payment.created_at < d2_utc)
         .order_by(Payment.created_at.desc())
     ).all()
 
     # 2. Các khoản đặt cọc
     deposits = db.scalars(
         select(BookingDeposit)
-        .where(func.date(BookingDeposit.created_at) >= d1_iso,
-               func.date(BookingDeposit.created_at) <= d2_iso)
+        .where(BookingDeposit.created_at >= d1_utc,
+               BookingDeposit.created_at < d2_utc)
         .order_by(BookingDeposit.created_at.desc())
     ).all()
 
     # 3. Các khoản hoàn tiền
     refunds = db.scalars(
         select(Refund)
-        .where(func.date(Refund.created_at) >= d1_iso,
-               func.date(Refund.created_at) <= d2_iso)
+        .where(Refund.created_at >= d1_utc,
+               Refund.created_at < d2_utc)
         .order_by(Refund.created_at.desc())
     ).all()
 
     # 4. Các hóa đơn trong kỳ để tính công nợ và cơ cấu
     invoices = db.scalars(
         select(Invoice)
-        .where(func.date(Invoice.created_at) >= d1_iso,
-               func.date(Invoice.created_at) <= d2_iso)
+        .where(Invoice.created_at >= d1_utc,
+               Invoice.created_at < d2_utc)
     ).all()
 
     # Tổng tiền
     payments_total = sum((p.amount for p in payments), Decimal('0'))
-    deposits_total = sum((d.amount for d in deposits if d.status in ('paid', 'applied')), Decimal('0'))
+    deposits_total = sum((d.amount for d in deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0'))
     refunds_total = sum((r.amount for r in refunds if r.status == 'completed'), Decimal('0'))
     gross_revenue = payments_total + deposits_total
     net_revenue = gross_revenue - refunds_total
@@ -264,7 +277,7 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
         if p.method in methods_data:
             methods_data[p.method]['payment'] += p.amount
     for d in deposits:
-        if d.method in methods_data and d.status in ('paid', 'applied'):
+        if d.method in methods_data and d.status in ('paid', 'applied', 'refunded', 'forfeited'):
             methods_data[d.method]['deposit'] += d.amount
     for r in refunds:
         if r.method in methods_data and r.status == 'completed':
@@ -294,7 +307,7 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
             'customer': p.invoice.booking.customer.full_name if p.invoice and p.invoice.booking and p.invoice.booking.customer else '-',
             'amount': p.amount,
             'method': method_labels.get(p.method, p.method),
-            'date': p.created_at.strftime('%Y-%m-%d %H:%M'),
+            'date': hotel_local_time(p.created_at).strftime('%Y-%m-%d %H:%M'),
             'reference': p.reference or '',
         })
     for d in deposits:
@@ -305,7 +318,7 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
             'customer': d.booking.customer.full_name if d.booking and d.booking.customer else '-',
             'amount': d.amount,
             'method': method_labels.get(d.method, d.method),
-            'date': d.created_at.strftime('%Y-%m-%d %H:%M'),
+            'date': hotel_local_time(d.created_at).strftime('%Y-%m-%d %H:%M'),
             'reference': f"Cọc ({d.status}) - {d.reference}",
         })
     for r in refunds:
@@ -316,7 +329,7 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
             'customer': r.booking.customer.full_name if r.booking and r.booking.customer else '-',
             'amount': -r.amount,
             'method': method_labels.get(r.method, r.method),
-            'date': r.created_at.strftime('%Y-%m-%d %H:%M'),
+            'date': hotel_local_time(r.created_at).strftime('%Y-%m-%d %H:%M'),
             'reference': f"Hoàn ({r.reason})",
         })
 

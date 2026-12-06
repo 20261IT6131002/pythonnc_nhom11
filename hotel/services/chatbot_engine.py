@@ -72,7 +72,7 @@ def _booking_by_code(db, code):
 
 def _status(booking):
     return {'pending': 'Chờ xác nhận', 'confirmed': 'Đã xác nhận', 'checked_in': 'Đã nhận phòng',
-            'checked_out': 'Đã trả phòng', 'cancelled': 'Đã hủy'}.get(booking.status, booking.status)
+            'checked_out': 'Đã trả phòng', 'cancelled': 'Đã hủy'}.get(business.effective_booking_status(booking), 'Hết hạn' if business.effective_booking_status(booking) == 'expired' else booking.status)
 
 
 def _range(args, default_days=30):
@@ -150,7 +150,9 @@ def execute(db, role, user_id, action, args, context):
         nights = (end-start).days
         total = room.room_type.nightly_price * nights
         quote = {'room_id': room.id, 'room_number': room.number, 'checkin': start.isoformat(),
-                 'checkout': end.isoformat(), 'guests': guests}
+                 'checkout': end.isoformat(), 'guests': guests,
+                 'room_type': room.room_type.name, 'nightly_price': str(room.room_type.nightly_price),
+                 'total': str(total)}
         summary = (f'Phòng {room.number} ({room.room_type.name}), {guests} khách, '
                    f'{start:%d/%m/%Y} → {end:%d/%m/%Y} ({nights} đêm). '
                    f'Giá tham khảo: {_vnd(total)} ({_vnd(room.room_type.nightly_price)}/đêm). '
@@ -169,8 +171,8 @@ def execute(db, role, user_id, action, args, context):
             # Never trust a name/phone/customer_id supplied by Gemini.
             request = {**quote, 'name': '', 'phone': '', 'email': '', 'notes': ''}
             return (summary + '\nBạn đang đăng nhập tài khoản khách hàng. '
-                    'Hãy kiểm tra lại ngày, phòng, số khách và bấm “Xác nhận đặt phòng”. '
-                    'Đơn chỉ được tạo khi bạn chủ động xác nhận.',
+                    'Bấm “Xác nhận đặt phòng” để mở form kiểm tra thông tin. '
+                    'Chỉ khi bấm Lưu trên form, hệ thống mới tạo đơn.',
                     {'quote': quote}, request)
         # Staff booking for walk-in guests: collect contact details. Staff must
         # remain authenticated and use N2's canonical service to create booking.
@@ -187,12 +189,9 @@ def execute(db, role, user_id, action, args, context):
             missing.append('họ tên khách')
         if not re.fullmatch(r'(?:\+?\d[\d .-]{7,18}\d|\d{8,20})', phone):
             missing.append('số điện thoại hợp lệ')
-        if missing:
-            return summary + '\nLễ tân cần bổ sung: ' + ', '.join(missing) + '.', changes, None
         request = {**quote, 'name': name, 'phone': phone, 'email': email,
                    'notes': draft.get('notes', '')}
-        return (summary + f' Khách: {name}; SĐT: {phone}. '
-                'Bấm “Xác nhận đặt phòng” để tạo đơn cho khách.', changes, request)
+        return (summary + '\nBấm “Xác nhận đặt phòng” để nhập hoặc kiểm tra thông tin khách trên form.', changes, request)
     if action in {'booking_lookup', 'staff_booking_lookup'}:
         booking = _booking_by_code(db, args.get('code'))
         if action == 'booking_lookup' and (not user_id or booking.customer.user_id != user_id):
@@ -245,13 +244,15 @@ def execute(db, role, user_id, action, args, context):
         day = _date(args.get('date_from') or date.today().isoformat(), 'Ngày tra cứu')
         if action == 'arrivals':
             q = select(Booking).where(Booking.checkin_date == day,
-                            Booking.status.in_(('pending','confirmed')))
+                            Booking.status == 'confirmed' if role == 'admin' else Booking.status.in_(('pending','confirmed')))
             title = 'Dự kiến nhận phòng'
         elif action == 'departures':
-            q = select(Booking).where(Booking.checkout_date == day, Booking.status == 'checked_in')
+            q = select(Booking).where(Booking.checkout_date <= day if role == 'admin' else Booking.checkout_date == day, Booking.status == 'checked_in')
             title = 'Dự kiến trả phòng'
         else:
             q = select(Booking).where(Booking.status == 'pending')
+            if role == 'admin':
+                q = q.where(business.active_booking_clause())
             title = 'Đặt phòng chờ xác nhận'
         total = db.scalar(select(func.count()).select_from(q.order_by(None).subquery())) or 0
         rows = db.scalars(q.order_by(Booking.id.desc()).limit(20)).all()
@@ -261,16 +262,21 @@ def execute(db, role, user_id, action, args, context):
                  if rows else 'Không có bản ghi phù hợp.')), {}, None
     if action == 'revenue':
         start, end = _range(args)
-        payments, total = business.revenue_summary(db, start, end)
-        return (f'Tiền thực thu từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}: '
-                f'{_vnd(total)} từ {len(payments)} giao dịch ghi nhận. '
-                'Đây là tiền thực thu, không phải doanh thu kế toán.'), {}, None
+        from hotel.services.finance import comprehensive_financial_report
+        rep = comprehensive_financial_report(db, start, end)
+        return (f'Từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}:\n'
+                f'• Thu thanh toán: {_vnd(rep["payments_total"])}\n'
+                f'• Thu đặt cọc: {_vnd(rep["deposits_total"])}\n'
+                f'• Hoàn tiền: {_vnd(rep["refunds_total"])}\n'
+                f'• Thực thu thuần: {_vnd(rep["net_revenue"])}\n'
+                'Đây là dòng tiền, không phải doanh thu kế toán.'), {}, None
     if action == 'revenue_compare':
         start, end = _range(args)
         span = (end-start).days + 1
         previous_start, previous_end = start - timedelta(days=span), start - timedelta(days=1)
-        _, current_total = business.revenue_summary(db, start, end)
-        _, previous_total = business.revenue_summary(db, previous_start, previous_end)
+        from hotel.services.finance import comprehensive_financial_report
+        current_total = comprehensive_financial_report(db, start, end)['net_revenue']
+        previous_total = comprehensive_financial_report(db, previous_start, previous_end)['net_revenue']
         change_amount = current_total - previous_total
         pct = (change_amount / previous_total * 100) if previous_total else None
         trend = f'{pct:+.1f}%' if pct is not None else 'không tính % vì kỳ trước bằng 0'
@@ -295,7 +301,8 @@ def execute(db, role, user_id, action, args, context):
             next_y, next_m = (y+1, 1) if m == 12 else (y, m+1)
             first = date(y, m, 1)
             last = min(today, date(next_y, next_m, 1) - timedelta(days=1))
-            _, total = business.revenue_summary(db, first, last)
+            from hotel.services.finance import comprehensive_financial_report
+            total = comprehensive_financial_report(db, first, last)['net_revenue']
             labels.append(f'{m:02d}/{y}: {_vnd(total)}')
             values.append(total)
         if not values:
@@ -306,12 +313,12 @@ def execute(db, role, user_id, action, args, context):
     if action == 'occupancy':
         day = _date(args.get('date_from') or date.today().isoformat(), 'Ngày thống kê')
         total = db.scalar(select(func.count()).select_from(Room).where(Room.active.is_(True))) or 0
-        active = db.scalar(select(func.count(func.distinct(Booking.room_id))).where(
-            Booking.checkin_date <= day, Booking.checkout_date > day,
-            Booking.status == 'checked_in')) or 0
-        return (f'Ngày {day:%d/%m/%Y}: {active}/{total} phòng kinh doanh đang có trạng thái '
-                f'đã check-in (~{(active/total*100 if total else 0):.1f}%). '
-                'Số liệu dựa trên ngày đặt và trạng thái đơn; không phải cảm biến thực tế.'), {}, None
+        if day != date.today():
+            return 'Chỉ số này phản ánh trạng thái lưu trú hiện tại. Hãy mở Lịch phòng để xem ngày khác.', {}, None
+        active = db.scalar(select(func.count(func.distinct(Booking.room_id))).join(Room, Room.id == Booking.room_id).where(Room.active.is_(True), Booking.status == 'checked_in')) or 0
+        ratio = f'{active/total*100:.1f}%' if total else 'chưa có phòng kinh doanh'
+        return (f'Hiện tại ({day:%d/%m/%Y}): {active}/{total} phòng kinh doanh đang có khách. Tỷ lệ lấp đầy: {ratio}.\n'
+                'Tính theo các đơn đã nhận phòng, chưa trả phòng trong MySQL. Phòng chưa có khách không đồng nghĩa với phòng còn có thể đặt.'), {}, None
     if action == 'popular_rooms':
         start, end = _range(args)
         rows = db.execute(select(Room.number, func.count(Booking.id)).join(Booking, Booking.room_id == Room.id)
@@ -348,53 +355,124 @@ def _booking_plain(text):
 def wants_to_book(text):
     """Distinguish intention to book from browsing price / availability."""
     q = _booking_plain(text)
+    if any(x in q for x in ('dat phong cua toi', 'lich su dat phong', 'tra cuu dat phong', 'ma dat phong', 'khong dat nua', 'huy dat phong')):
+        return False
     if any(x in q for x in ('tim phong', 'phong trong', 'gia phong', 'bao gia', 'loai phong', 'xem phong')) and not any(x in q for x in ('dat phong', 'chot phong', 'cho toi phong', 'lay phong')):
         return False
     return bool(re.search(r'\b(?:dat|chot|thue)\s+(?:mot\s+)?phong\b|\b(?:cho toi|lay|chon)\s+phong\s*(?:so\s*)?\d+|\bdat phong nay\b', q))
 
 
-def booking_fields(text, base=None):
-    """Extract non-sensitive booking slots; never infer a date that was not given."""
+def booking_fields(text, base=None, *, today=None):
+    """Merge natural Vietnamese dates, duration and guests into a persisted draft.
+
+    Dates without a year mean the next occurrence, relative to today or the
+    arrival date. A night is a hotel billing unit; explicit nights win over days.
+    The parser is deterministic and never creates a database record.
+    """
     data = dict(base or {})
     q = _booking_plain(text)
-    today = date.today()
-    iso = re.findall(r'\b\d{4}-\d{2}-\d{2}\b', text)
-    vn = re.findall(r'\b(\d{1,2})/(\d{1,2})/(\d{4})\b', text)
-    dates = iso + [f'{year}-{int(month):02d}-{int(day):02d}' for day,month,year in vn]
-    # A standalone date supplied after check-in answers the checkout question.
-    # Explicit 'nhận' / 'trả' overrides this contextual interpretation.
-    if len(dates) >= 2:
-        data['checkin'], data['checkout'] = dates[:2]
-    elif len(dates) == 1:
-        if re.search(r'\b(?:tra|checkout|check-out)\b', q) or (
-                data.get('checkin') and not data.get('checkout') and
-                not re.search(r'\b(?:nhan|checkin|check-in)\b', q)):
-            data['checkout'] = dates[0]
-        else:
-            data['checkin'] = dates[0]
-            # If the arrival date changes, a previous departure may be stale.
-            if data.get('checkout') and data['checkout'] <= data['checkin']:
-                data.pop('checkout', None)
-    if 'ngay kia' in q:
-        data['checkin'] = (today + timedelta(days=2)).isoformat()
-    elif 'ngay mai' in q:
-        data['checkin'] = (today + timedelta(days=1)).isoformat()
-    elif 'hom nay' in q:
-        data['checkin'] = today.isoformat()
-    nights = re.search(r'\b(?:o|trong|thue|dat)?\s*(\d{1,2})\s*(?:dem|ngay)\b', q)
-    if nights:
-        data['nights'] = int(nights.group(1))
-    if 'checkin' in data and data.get('nights') and len(dates) < 2 and not re.search(r'\b(?:tra|checkout|check-out)\b', q):
+    today = today or date.today()
+    words = {'mot': 1, 'hai': 2, 'ba': 3, 'bon': 4, 'tu': 4, 'nam': 5,
+             'sau': 6, 'bay': 7, 'tam': 8, 'chin': 9, 'muoi': 10}
+    num = r'(?:\d{1,2}|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)'
+    def number(raw):
+        return int(raw) if raw.isdigit() else words[raw]
+    def old_date(key):
         try:
-            data['checkout'] = (date.fromisoformat(data['checkin']) + timedelta(days=data['nights'])).isoformat()
-        except ValueError:
+            return date.fromisoformat(data.get(key) or '')
+        except (TypeError, ValueError):
+            return None
+    old_start, old_end = old_date('checkin'), old_date('checkout')
+    # Shared month/year in a range: 8 đến 10 tháng 12, 8-10/12.
+    def expand(m):
+        suffix = '/' + m[3] + ('/' + m[4] if m[4] else '')
+        return m[1] + suffix + ' den ' + m[2] + suffix
+    q = re.sub(r'(?<![\d/-])(?:ngay\s+)?(\d{1,2})\s*(?:den|toi|-)\s*(?:ngay\s+)?(\d{1,2})\s+thang\s+(\d{1,2})(?:\s+nam\s+(\d{4}))?\b', expand, q)
+    q = re.sub(r'(?<![\d/-])(\d{1,2})\s*(?:den|toi|-)\s*(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b', expand, q)
+    pattern = (r'(?<![\d/])(?P<iso>\d{4}-\d{1,2}-\d{1,2})(?!\d)'
+               r'|(?<![\d/])(?P<d>\d{1,2})[/.](?P<m>\d{1,2})(?:[/.](?P<y>\d{4}))?(?![\d/])'
+               r'|\b(?:ngay\s+)?(?P<vd>\d{1,2})\s+thang\s+(?P<vm>\d{1,2})(?:\s+nam\s+(?P<vy>\d{4}))?\b'
+               r'|\b(?P<relative>ngay kia|ngay mai|hom nay|mai)\b')
+    matches = list(re.finditer(pattern, q))
+    explicit_end = bool(re.search(r'\b(?:tra phong|ngay tra|checkout|check-out|tra ngay|ve ngay)\b', q))
+    explicit_start = bool(re.search(r'\b(?:nhan phong|ngay nhan|checkin|check-in|vao ngay|tu ngay|doi sang|chuyen sang)\b', q))
+    # Bare day correction uses the month of the existing booking, never the machine year blindly.
+    bare = None
+    if not matches and old_start:
+        bare = re.search(r'\b(?:ngay|sang ngay)\s+(\d{1,2})\b(?!\s*(?:dem|thang|nguoi|khach))', q)
+    dates = []
+    try:
+        for match in matches:
+            if match['iso']:
+                year, month, day = map(int, match['iso'].split('-'))
+                parsed = date(year, month, day)
+            elif match['relative']:
+                parsed = today + timedelta(days={'hom nay':0,'mai':1,'ngay mai':1,'ngay kia':2}[match['relative']])
+            else:
+                day, month = int(match['d'] or match['vd']), int(match['m'] or match['vm'])
+                explicit_year = match['y'] or match['vy']
+                anchor = dates[-1] if dates else (old_start if old_start and (explicit_end or (not old_end and not explicit_start)) else today)
+                year = int(explicit_year) if explicit_year else anchor.year
+                if not explicit_year and (month,day) < (anchor.month,anchor.day):
+                    year += 1
+                parsed = date(year,month,day)
+            dates.append(parsed)
+        if bare:
+            dates.append(date(old_start.year, old_start.month, int(bare[1])))
+        if len(dates) > 2:
+            raise ValueError('too many dates')
+    except ValueError:
+        data['date_error'] = 'Mình chưa xác định được ngày hợp lệ. Bạn cho mình ngày nhận và ngày trả cụ thể nhé.'
+        return data
+    if dates:
+        data.pop('date_error', None)
+    masked = list(q)
+    for match in matches + ([bare] if bare else []):
+        masked[match.start():match.end()] = ' ' * (match.end()-match.start())
+    duration_text = ''.join(masked)
+    night_match = re.search(r'\b(' + num + r')\s*dem\b', duration_text)
+    day_match = re.search(r'\b(' + num + r')\s*ngay\b', duration_text)
+    duration = number(night_match[1]) if night_match else None
+    if duration is None and day_match:
+        duration = max(1, number(day_match[1])-1)
+    if duration is not None and re.search(r'\b(?:them|gia han)\b', duration_text) and old_start and old_end:
+        duration += (old_end-old_start).days
+    if duration is not None and not 1 <= duration <= 365:
+        data['date_error'] = 'Số đêm lưu trú cần lớn hơn 0 và không quá 365 đêm.'
+        return data
+    if len(dates) == 2:
+        data['checkin'], data['checkout'] = (d.isoformat() for d in dates)
+        data.pop('nights', None)
+        if duration is not None and (dates[1]-dates[0]).days != duration:
+            data['date_error'] = 'Ngày nhận/trả và số đêm chưa khớp. Bạn muốn giữ ngày trả hay số đêm nào?'
+            return data
+    elif len(dates) == 1:
+        value = dates[0].isoformat()
+        if explicit_end or (not explicit_start and old_start and not old_end and duration is None and dates[0] != old_start):
+            data['checkout'] = value
+            data.pop('nights', None)
+        else:
+            if old_start and dates[0] != old_start:
+                if old_end and old_end > old_start:
+                    data['nights'] = (old_end-old_start).days
+                data.pop('checkout', None)
+            data['checkin'] = value
+    if duration is not None and len(dates) < 2 and not explicit_end:
+        data['nights'] = duration
+        data.pop('date_error', None)
+    if data.get('checkin') and data.get('nights') is not None and len(dates) < 2 and not explicit_end:
+        try:
+            data['checkout'] = (date.fromisoformat(data['checkin']) + timedelta(days=int(data['nights']))).isoformat()
+        except (ValueError, TypeError):
             pass
-    guests = re.search(r'\b(\d{1,2})\s*(?:nguoi|khach)\b', q)
+    guests = re.search(r'\b(' + num + r')\s*(?:nguoi|khach)\b', q)
     if guests:
-        data['guests'] = int(guests.group(1))
+        data['guests'] = number(guests[1])
     room = re.search(r'\bphong\s*(?:so\s*)?(\d{2,5})\b', q)
+    if not room and re.fullmatch(r'\s*(?:(?:chon|lay)\s+)?\d{2,5}\s*', q) and data.get('checkin') and data.get('checkout') and data.get('guests'):
+        room = re.search(r'(\d{2,5})', q)
     if room:
-        data['room_number'] = room.group(1)
+        data['room_number'] = room[1]
     return data
 
 
@@ -412,14 +490,16 @@ def booking_dialogue(db, role, user_id, message, context):
     q = _booking_plain(message)
     if existing and any(w in q for w in ('huy yeu cau', 'khong dat nua', 'dung dat phong')):
         return ('Đã dừng quy trình đặt phòng. Chưa tạo đơn.', {'booking_flow': None}, None)
-    base = existing if isinstance(existing, dict) else (context.get('quote') or context.get('search') or {})
+    base = existing if isinstance(existing, dict) else (context.get('search_flow') or context.get('quote') or context.get('search') or {})
     slots = booking_fields(message, base)
     slots['active'] = True
     changes = {'booking_flow': slots}
+    if slots.get('date_error'):
+        return slots['date_error'], changes, None
     if not slots.get('checkin'):
-        return ('Bạn đã đăng nhập. Bạn muốn nhận phòng ngày nào? Ví dụ: ngày mai hoặc 15/11/2026.', changes, None)
+        return ('Bạn muốn nhận phòng ngày nào? Ví dụ: ngày mai hoặc ngày 8 tháng 12.', changes, None)
     if not slots.get('checkout'):
-        return ('Bạn muốn trả phòng ngày nào hoặc ở mấy đêm? Ví dụ: 20/11/2026 hoặc 3 đêm.', changes, None)
+        return ('Bạn muốn trả phòng ngày nào, hoặc dự định ở mấy đêm?', changes, None)
     if slots.get('checkin') and slots.get('checkout'):
         try:
             business.dates_in_order(date.fromisoformat(slots['checkin']), date.fromisoformat(slots['checkout']))
@@ -433,19 +513,19 @@ def booking_dialogue(db, role, user_id, message, context):
             reply, results, _ = execute(db, role, user_id, 'room_search',
                 {'checkin': slots['checkin'], 'checkout': slots['checkout'], 'guests': slots['guests']}, context)
             changes.update(results)
-            return (reply + '\nBạn chọn phòng số mấy để tiếp tục đặt?', changes, None)
+            return (reply, changes, None)
         reply, results, request = execute(db, role, user_id, 'booking_prepare',
             {'checkin': slots['checkin'], 'checkout': slots['checkout'],
              'guests': slots['guests'], 'room_id': slots['room_number']}, context)
         changes.update(results)
         # One booking intent has one explicit confirmation; no recurring draft.
-        changes['booking_flow'] = None
+        changes['booking_flow'] = slots
         return reply, changes, request
     except ValueError as exc:
         if 'ngày' in str(exc).lower() or 'Ngày' in str(exc):
             return (str(exc) + ' Hãy cung cấp ngày nhận/trả hợp lệ.', changes, None)
-        changes['booking_flow'] = None
-        return (str(exc) + ' Hãy thử tìm phòng hoặc chọn phòng khác.', changes, None)
+        slots.pop('room_number', None)
+        return (str(exc) + ' Bạn có thể chọn phòng khác.', changes, None)
 
 
 # Deterministic, role-restricted intent parser. No AI can authorize DB mutations.
@@ -501,7 +581,7 @@ def staff_booking_dialogue(db, role, user_id, message, context):
     q = _booking_plain(message)
     if existing and any(x in q for x in ('huy yeu cau', 'khong dat nua', 'dung dat phong')):
         return 'Đã hủy yêu cầu lập đơn tại quầy.', {'staff_booking_flow': None}, None
-    slots = booking_fields(message, existing if isinstance(existing, dict) else {})
+    slots = booking_fields(message, existing if isinstance(existing, dict) else (context.get('search_flow') or context.get('quote') or context.get('search') or {}))
     slots['active'] = True
     phone = re.search(r'(?<!\d)(?:\+84|0)\d{9,10}(?!\d)', message)
     if phone:
@@ -511,6 +591,8 @@ def staff_booking_dialogue(db, role, user_id, message, context):
     if name:
         slots['name'] = name.group(1).strip()
     changes = {'staff_booking_flow': slots}
+    if slots.get('date_error'):
+        return slots['date_error'], changes, None
     if not slots.get('checkin'):
         return 'Lễ tân muốn nhận phòng ngày nào?', changes, None
     if not slots.get('checkout'):
@@ -527,17 +609,11 @@ def staff_booking_dialogue(db, role, user_id, message, context):
             {'checkin':slots['checkin'], 'checkout':slots['checkout'], 'guests':slots['guests']}, context)
         changes.update(details)
         return msg + '\nLễ tân chọn phòng số mấy?', changes, None
-    if len(str(slots.get('name',''))) < 2:
-        return 'Nhập họ tên khách, ví dụ: tên khách Nguyễn Văn An.', changes, None
-    if not re.fullmatch(r'(?:\+?\d[\d .-]{7,18}\d|\d{8,20})', str(slots.get('phone',''))):
-        return 'Nhập số điện thoại khách, ví dụ: 0912345678.', changes, None
     try:
         msg, results, request = execute(db, role, user_id, 'booking_prepare',
             {'checkin':slots['checkin'], 'checkout':slots['checkout'], 'guests':slots['guests'],
-             'room_id':slots['room_number'], 'name':slots['name'], 'phone':slots['phone']}, context)
+             'room_id':slots['room_number'], 'name':slots.get('name',''), 'phone':slots.get('phone','')}, context)
         changes.update(results)
-        if request:
-            changes['staff_booking_flow'] = None
         return msg, changes, request
     except (ValueError, PermissionError) as exc:
         slots.pop('room_number', None)

@@ -40,7 +40,7 @@ def _digest(email: str, purpose: str, code: str, salt: str) -> str:
 
 
 def issue_otp(db, email: str, purpose: str) -> None:
-    if purpose not in {'register', 'reset', 'link', 'guest_booking'}:
+    if purpose not in {'register', 'reset', 'link', 'guest_booking', 'guest_payment'}:
         raise ValueError('Mục đích xác minh email không hợp lệ.')
     email = normalize_email(email)
     now = utc_now()

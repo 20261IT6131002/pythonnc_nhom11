@@ -7,10 +7,12 @@ run on a worker thread and all Tk calls stay on the Tk event-loop thread.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 from datetime import date, timedelta
 import tkinter as tk
-from tkinter import ttk, simpledialog, filedialog
+from tkinter import ttk, simpledialog, filedialog, messagebox
+from hotel.views.components.report_chart import ReportChart
 
 
 NAVY = '#18354e'
@@ -23,20 +25,23 @@ MUTED = '#71859a'
 EXAMPLES = {
     'guest': ['Giá phòng Deluxe bao nhiêu?', 'Bạn có dịch vụ gì?',
               'Tìm phòng trống theo ngày'],
-    'customer': ['Đặt phòng của tôi', 'Có những loại phòng nào?',
+    'customer': ['Tìm phòng trống', 'Đặt phòng của tôi',
                  'Tìm phòng trống theo ngày'],
-    'receptionist': ['Khách nhận phòng hôm nay', 'Đơn chờ xác nhận',
-                     'Tìm phòng trống theo ngày'],
+    'receptionist': ['Công việc hôm nay', 'Khách nhận phòng hôm nay', 'Thanh toán chờ đối soát'],
     'admin': ['Doanh thu 30 ngày gần đây', 'Tỷ lệ phòng đang có khách hôm nay',
               'Dịch vụ có giá trị phát sinh cao nhất'],
 }
 
 
 class ChatPanel(tk.Frame):
-    def __init__(self, parent, controller, role='guest', login_callback=None, **kwargs):
+    def __init__(self, parent, controller, role='guest', login_callback=None, lookup_callback=None, **kwargs):
         super().__init__(parent, bg=BACKGROUND, **kwargs)
         self.controller, self.role = controller, role
         self.login_callback = login_callback
+        self.lookup_callback = lookup_callback
+        self.booking_code = None
+        self.payment_pending = False
+        self.payment_window = None
         self.session_id = None
         self.pending = None
         self._busy = False
@@ -50,8 +55,8 @@ class ChatPanel(tk.Frame):
         captions = {
             'guest': 'Trợ lý tư vấn phòng và dịch vụ GrandStay',
             'customer': 'Tư vấn, tìm phòng, đặt phòng, tra cứu đơn của bạn',
-            'receptionist': 'Trợ lý nghiệp vụ lễ tân • Tra cứu có phân quyền',
-            'admin': 'Trợ lý quản trị • Báo cáo từ dữ liệu MySQL',
+            'receptionist': 'Trợ lý lễ tân • Hỗ trợ công việc hằng ngày',
+            'admin': 'Trợ lý quản trị khách sạn',
         }
         header = tk.Frame(self, bg=NAVY, padx=16, pady=12)
         header.pack(side='top', fill='x')
@@ -77,7 +82,8 @@ class ChatPanel(tk.Frame):
                                      activeforeground=WHITE, bd=0, padx=22, pady=9,
                                      font=('Segoe UI', 10, 'bold'), cursor='hand2')
         self.send_button.pack(side='right')
-        tk.Label(bottom, text='Dữ liệu phòng và giao dịch lấy từ MySQL • AI không tự thực hiện thanh toán',
+        self.status_text = tk.StringVar(value='Sẵn sàng • Enter để gửi tin nhắn')
+        tk.Label(bottom, textvariable=self.status_text,
                  bg=WHITE, fg=MUTED, font=('Segoe UI', 8),
                  anchor='w').pack(fill='x', pady=(8, 0))
         quick = tk.Frame(self, bg=BACKGROUND, padx=10, pady=7)
@@ -90,29 +96,43 @@ class ChatPanel(tk.Frame):
                   bg=WHITE, fg=NAVY, relief='groove', bd=1, cursor='hand2').pack(side='right', padx=(5, 0))
         tk.Button(quick, text='Chat mới', command=self.new_chat,
                   bg=WHITE, fg=NAVY, relief='groove', bd=1, cursor='hand2').pack(side='right')
-        tk.Label(quick, text='Gợi ý:', bg=BACKGROUND, fg=MUTED,
+        if self.role in ('admin','receptionist'):
+            suggestions = tk.Frame(self, bg=BACKGROUND, padx=10, pady=3)
+            suggestions.pack(side='top', fill='x')
+        else:
+            suggestions = quick
+        tk.Label(suggestions, text='Gợi ý:', bg=BACKGROUND, fg=MUTED,
                  font=('Segoe UI', 9)).pack(side='left', padx=(0, 5))
-        for text in EXAMPLES.get(self.role, [])[:2]:
+        for text in EXAMPLES.get(self.role, [])[:(3 if self.role in ('admin','receptionist') else 2)]:
             shown = text if len(text) < 34 else text[:31] + '…'
-            tk.Button(quick, text=shown, command=lambda value=text: self._preset(value),
+            tk.Button(suggestions, text=shown, command=lambda value=text: self._preset(value),
                       bg=WHITE, fg=NAVY, relief='groove', bd=1, cursor='hand2',
                       font=('Segoe UI', 9)).pack(side='left', padx=3)
         transcript = tk.Frame(self, bg=BACKGROUND)
         transcript.pack(side='top', fill='both', expand=True, padx=10, pady=7)
         scroll = ttk.Scrollbar(transcript, orient='vertical')
         scroll.pack(side='right', fill='y')
-        self.output = tk.Text(transcript, wrap='word', bg=WHITE, fg=NAVY,
+        self.output = tk.Text(transcript, wrap='word', bg='#f8fafc', fg=NAVY,
                               font=('Segoe UI', 11), padx=15, pady=14,
                               relief='flat', bd=0, state='disabled',
                               yscrollcommand=scroll.set)
         self.output.pack(side='left', fill='both', expand=True)
         scroll.configure(command=self.output.yview)
-        self.output.tag_configure('person', foreground='#0c6da8', spacing1=13,
+        self.output.tag_configure('person', foreground='#0c6da8', spacing1=12,
+                                  justify='right', rmargin=10, font=('Segoe UI', 10, 'bold'))
+        self.output.tag_configure('bot', foreground=NAVY, spacing1=10, lmargin1=6,
                                   font=('Segoe UI', 10, 'bold'))
-        self.output.tag_configure('bot', foreground=NAVY, spacing1=13,
-                                  font=('Segoe UI', 10, 'bold'))
-        self.output.tag_configure('body', foreground='#344b60', spacing3=6)
-        self._append('bot', 'Xin chào! Hãy hỏi tôi bằng tiếng Việt. Tôi sẽ kiểm tra dữ liệu khách sạn thật khi cần.')
+        self.output.tag_configure('body', foreground='#283f53', spacing1=3, spacing3=5,
+                                  lmargin1=6, lmargin2=6, rmargin=32)
+        self.output.tag_configure('person_body', foreground=NAVY, background='#e3effa',
+                                  justify='right', spacing1=5, spacing3=5,
+                                  lmargin1=48, lmargin2=48, rmargin=10)
+        self.output.tag_configure('strong', font=('Segoe UI', 11, 'bold'))
+        self.output.tag_configure('booking_code', foreground='#147b55', font=('Segoe UI', 12, 'bold'))
+        greeting = ('Xin chào! Bạn muốn xem tình hình phòng, doanh thu hay hoạt động khách sạn hôm nay? Tôi có thể giúp bạn tổng hợp số liệu và vẽ biểu đồ.' if self.role == 'admin' else 'Xin chào! Mình là trợ lý GrandStay. Bạn có thể nói tự nhiên, ví dụ: tìm phòng cho 3 người, ngày mai ở 2 đêm. Mình sẽ kiểm tra phòng và giá thực tế của khách sạn.')
+        if self.role == 'receptionist':
+            greeting = 'Xin chào! Tôi có thể giúp bạn xem khách đến và đi, tìm phòng, lập đơn tại quầy hoặc kiểm tra yêu cầu đang chờ xử lý. Bạn cần hỗ trợ gì?'
+        self._append('bot', greeting)
 
     def _preset(self, value):
         if self._busy:
@@ -121,12 +141,32 @@ class ChatPanel(tk.Frame):
         self.entry.insert(0, value)
         self.entry.focus_set()
 
-    def _append(self, sender, message):
+    def _append(self, sender, message, chart=None):
         if not self.winfo_exists():
             return
         self.output.configure(state='normal')
         self.output.insert('end', ('Bạn' if sender == 'person' else 'GrandStay') + '\n', sender)
-        self.output.insert('end', str(message) + '\n\n', 'body')
+        raw = str(message).strip()
+        if sender == 'bot':
+            if self.role in ('admin','receptionist'):
+                raw = re.sub(r'(?i)\b(?:MySQL|SQLAlchemy|SQL|Gemini|API)\b', 'hệ thống', raw)
+            raw = re.sub(r'(?m)^\s*\*\s+', '• ', raw)
+            raw = re.sub(r'(?m)^#{1,6}\s+', '', raw)
+            for i, part in enumerate(re.split(r'\*\*(.*?)\*\*', raw)):
+                for chunk in re.split(r'(BK-[A-Z0-9]{5,20})', part):
+                    if chunk:
+                        tags = ('body','booking_code') if re.fullmatch(r'BK-[A-Z0-9]{5,20}', chunk) else (('body','strong') if i % 2 else ('body',))
+                        self.output.insert('end', chunk, tags)
+            self.output.insert('end', '\n', 'body')
+            if chart and self.role in ('admin','receptionist'):
+                width=max(370,min(650,self.output.winfo_width()-44))
+                widget=ReportChart(self.output,chart,width=width)
+                self.output.window_create('end',window=widget,padx=8,pady=7)
+                self.output.insert('end','\n','body')
+            self.output.insert('end', '\n', 'body')
+        else:
+            self.output.insert('end', raw + '\n', 'person_body')
+            self.output.insert('end', '\n')
         self.output.configure(state='disabled')
         self.output.see('end')
 
@@ -139,6 +179,10 @@ class ChatPanel(tk.Frame):
         self.send_button.configure(state='disabled' if busy else 'normal',
                                    text='Đang xử lý...' if busy else 'Gửi')
         self.entry.configure(state='disabled' if busy else 'normal')
+        self.status_text.set('GrandStay đang xử lý yêu cầu…' if busy else 'Sẵn sàng • Enter để gửi tin nhắn')
+        for child in self.confirm_frame.winfo_children():
+            if isinstance(child, tk.Button):
+                child.configure(state='disabled' if busy else 'normal')
 
     def _run(self, method, *args):
         def worker():
@@ -171,13 +215,17 @@ class ChatPanel(tk.Frame):
                     if result is None:
                         continue
                     self.session_id = result.get('session_id', self.session_id)
-                    self._append('bot', result.get('reply', ''))
+                    self._append('bot', result.get('reply', ''), result.get('chart'))
                     self.pending = result.get('confirmation')
+                    self.booking_code = result.get('booking_code')
+                    self.payment_pending = bool(result.get('open_payment'))
                     if result.get('login_required') and self.role == 'guest':
                         self.pending = {'login_required': True, 'label': 'Đăng nhập / Đăng ký'}
                     self._show_confirmation()
+                    if self.payment_pending and self.booking_code:
+                        self._open_payment()
                 else:
-                    self._append('bot', 'Không thể thực hiện yêu cầu: ' + result)
+                    self._append('bot', 'Tôi chưa thể lấy được thông tin lúc này. Bạn thử lại nhé.' if self.role in ('admin','receptionist') else 'Không thể thực hiện yêu cầu: ' + result)
                 self.entry.focus_set()
         except queue.Empty:
             pass
@@ -187,6 +235,16 @@ class ChatPanel(tk.Frame):
         for child in self.confirm_frame.winfo_children():
             child.destroy()
         if not self.pending:
+            if self.booking_code:
+                tk.Label(self.confirm_frame, text=('Mã yêu cầu: ' if self.payment_pending else 'Mã đặt phòng: ') + self.booking_code, bg=WHITE, fg=NAVY if self.payment_pending else '#147b55',
+                         font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=(2,5))
+                tk.Button(self.confirm_frame, text='Sao chép mã', command=self._copy_booking_code,
+                          bg=BACKGROUND, fg=NAVY, bd=0, padx=12, pady=6, cursor='hand2').pack(side='left', padx=(0,7))
+                if self.payment_pending:
+                    tk.Button(self.confirm_frame,text='Thanh toán →',command=self._open_payment,bg='#147b55',fg=WHITE,bd=0,padx=10,pady=6).pack(side='left',padx=(0,7))
+                if self.lookup_callback:
+                    tk.Button(self.confirm_frame, text='Tra cứu đặt phòng →', command=self._lookup_booking,
+                              bg=NAVY, fg=WHITE, bd=0, padx=12, pady=6, cursor='hand2').pack(side='left')
             return
         if self.pending.get('login_required'):
             tk.Label(self.confirm_frame, text='Cần đăng nhập/đăng ký trước khi đặt phòng:',
@@ -195,7 +253,7 @@ class ChatPanel(tk.Frame):
                       command=self._go_login, bg='#147b55', fg=WHITE, bd=0,
                       padx=12, pady=6, cursor='hand2').pack(side='left')
             return
-        tk.Label(self.confirm_frame, text='Hệ thống chỉ thực hiện sau khi bạn xác nhận:',
+        tk.Label(self.confirm_frame, text=('Phòng đã chọn • Kiểm tra thông tin trước khi lưu' if self.pending.get('booking') else 'Hệ thống chỉ thực hiện sau khi bạn xác nhận:'),
                  bg=WHITE, fg=NAVY, font=('Segoe UI', 10, 'bold')).pack(anchor='w', pady=(3, 5))
         tk.Button(self.confirm_frame, text='✓ ' + self.pending.get('label','Xác nhận thao tác'),
                   command=self.confirm, bg='#147b55', fg=WHITE, bd=0, padx=12, pady=6,
@@ -215,9 +273,111 @@ class ChatPanel(tk.Frame):
         if self._busy or not self.winfo_exists():
             return
         if getattr(self.controller, '_chat_booking_handoff', None):
-            self._append('bot', 'Đã đăng nhập. Đang kiểm tra lại phòng đã chọn trên MySQL...')
+            self._append('bot', 'Đã đăng nhập. Mình đang kiểm tra lại phòng bạn chọn…')
             self._set_busy(True)
             self._run(self.controller.chat_resume_booking)
+
+    def _open_payment(self):
+        from hotel.views.components.booking_payment import show_booking_payment
+        if self.payment_window and self.payment_window.winfo_exists():
+            self.payment_window.lift()
+            return
+        code, sid = self.booking_code, self.session_id
+        def verified(item):
+            if not self.winfo_exists() or self.session_id != sid or self.booking_code != code:
+                return
+            self.payment_pending = False
+            try:
+                reply = self.controller.chat_payment_verified(sid,code)
+            except Exception:
+                reply = f'Đặt phòng thành công! Thanh toán đã được xác minh.\nMã đặt phòng: {code}'
+            self._append('bot',reply)
+            self._show_confirmation()
+        try:
+            self.payment_window = show_booking_payment(self,self.controller,code,on_verified=verified)
+        except Exception as exc:
+            self._append('bot','Không mở được cửa sổ thanh toán. Dùng mã yêu cầu để tra cứu: '+str(exc))
+
+    def _copy_booking_code(self):
+        if self.booking_code:
+            self.clipboard_clear()
+            self.clipboard_append(self.booking_code)
+            self.status_text.set('Đã sao chép mã đặt phòng')
+
+    def _lookup_booking(self):
+        if self.booking_code and self.lookup_callback:
+            self.lookup_callback(self.booking_code)
+
+    def _booking_form(self):
+        """Modal preview: account identity and selected quote are read-only.
+
+        Changes to dates/room are made in chat, which rechecks availability and
+        pricing. Staff can enter guest contact details, customer can add notes
+        and a promotion. No write occurs until the final Save action.
+        """
+        quote = self.pending['booking']
+        account = self.controller.get_current_user()
+        if self.role == 'customer' and not account.get('phone'):
+            raise ValueError('Bạn cần cập nhật số điện thoại tại trang Tài khoản trước khi đặt phòng.')
+        dlg = tk.Toplevel(self)
+        dlg.title('GrandStay · Xác nhận đặt phòng')
+        dlg.transient(self.winfo_toplevel())
+        dlg.configure(bg=WHITE)
+        dlg.resizable(False, False)
+        head = tk.Frame(dlg, bg=NAVY, padx=20, pady=13)
+        head.pack(fill='x')
+        tk.Label(head, text='Xác nhận đặt phòng', font=('Segoe UI', 15, 'bold'), fg=WHITE, bg=NAVY).pack(anchor='w')
+        tk.Label(head, text='Kiểm tra thông tin trước khi gửi yêu cầu', font=('Segoe UI', 10), fg='#c8dae8', bg=NAVY).pack(anchor='w', pady=(3,0))
+        panel = tk.Frame(dlg, bg=WHITE, padx=20, pady=14)
+        panel.pack(fill='both', expand=True)
+        panel.columnconfigure(1, weight=1)
+        fields = {}
+        customer = self.role == 'customer'
+        rows = [('name','Họ và tên',account.get('name') if customer else quote.get('name'),customer),
+                ('phone','Số điện thoại',account.get('phone') if customer else quote.get('phone'),customer),
+                ('email','Email',account.get('email') if customer else quote.get('email'),customer),
+                ('room','Phòng',f"{quote.get('room_number') or ''} · {quote.get('room_type') or ''}",True),
+                ('guests','Số khách',quote.get('guests'),True),
+                ('checkin','Ngày nhận',quote.get('checkin'),True),
+                ('checkout','Ngày trả',quote.get('checkout'),True),
+                ('promotion_code','Mã khuyến mãi','',False),
+                ('notes','Ghi chú',quote.get('notes'),False)]
+        for i,(key,label,value,readonly) in enumerate(rows):
+            tk.Label(panel, text=label, bg=WHITE, fg=NAVY, font=('Segoe UI',10)).grid(row=i,column=0,sticky='w',padx=(0,18),pady=5)
+            var = tk.StringVar(value=str(value or ''))
+            fields[key] = var
+            entry = ttk.Entry(panel,textvariable=var,width=34,state='readonly' if readonly else 'normal')
+            entry.grid(row=i,column=1,sticky='ew',ipady=3,pady=5)
+        try:
+            total = f"{float(quote['total']):,.0f}".replace(',', '.') + ' đ'
+        except (ValueError, TypeError, KeyError):
+            total = 'Kiểm tra khi lưu'
+        tk.Label(panel,text='Tiền phòng dự kiến',bg=WHITE,fg=MUTED,font=('Segoe UI',10)).grid(row=9,column=0,sticky='w',pady=(10,2))
+        tk.Label(panel,text=total,bg=WHITE,fg=NAVY,font=('Segoe UI',14,'bold')).grid(row=9,column=1,sticky='e',pady=(10,2))
+        tk.Label(panel,text='Chưa trừ mã ưu đãi hoặc chi phí phát sinh. Đổi ngày/phòng bằng chat để nhận báo giá mới.',
+                 wraplength=370,justify='left',bg=WHITE,fg=MUTED,font=('Segoe UI',9)).grid(row=10,column=0,columnspan=2,sticky='w',pady=(5,12))
+        bar = tk.Frame(panel,bg=WHITE)
+        bar.grid(row=11,column=0,columnspan=2,sticky='e')
+        result = None
+        def submit():
+            nonlocal result
+            values = {key: var.get().strip() for key,var in fields.items()}
+            if not customer and (len(values['name']) < 2 or not re.fullmatch(r'\+?\d[\d .-]{6,18}\d',values['phone'])):
+                messagebox.showwarning('GrandStay','Nhập họ tên và số điện thoại hợp lệ.',parent=dlg)
+                return
+            result = values
+            dlg.destroy()
+        tk.Button(bar,text='Quay lại',command=dlg.destroy,bg=BACKGROUND,fg=NAVY,bd=0,padx=16,pady=9,cursor='hand2').pack(side='left',padx=8)
+        tk.Button(bar,text='Xác nhận và đặt phòng',command=submit,bg='#147b55',fg=WHITE,bd=0,padx=16,pady=9,cursor='hand2',font=('Segoe UI',10,'bold')).pack(side='left')
+        dlg.bind('<Escape>',lambda _:dlg.destroy())
+        dlg.update_idletasks()
+        root = self.winfo_toplevel()
+        x = max(0,min(root.winfo_rootx()+max(0,(root.winfo_width()-dlg.winfo_width())//2),dlg.winfo_screenwidth()-dlg.winfo_width()))
+        y = max(0,min(root.winfo_rooty()+max(0,(root.winfo_height()-dlg.winfo_height())//2),dlg.winfo_screenheight()-dlg.winfo_height()-50))
+        dlg.geometry(f'+{x}+{y}')
+        dlg.grab_set()
+        dlg.wait_window()
+        return result
 
     def confirm(self):
         if self._busy or not self.pending:
@@ -226,10 +386,17 @@ class ChatPanel(tk.Frame):
             self._go_login()
             return
         token = self.pending['token']
+        form = None
+        if self.pending.get('booking'):
+            try:
+                form = self._booking_form()
+            except Exception as exc:
+                self._append('bot', str(exc))
+                return
+            if form is None:
+                return
         self._set_busy(True)
-        self.pending = None
-        self._show_confirmation()
-        self._run(self.controller.chat_confirm, self.session_id, token, None)
+        self._run(self.controller.chat_confirm, self.session_id, token, None, form)
 
     def cancel(self):
         if self._busy or not self.pending:
@@ -305,13 +472,14 @@ class ChatPanel(tk.Frame):
                 self._append('bot', 'Không mở được lịch sử: ' + str(exc))
                 return
             self.session_id = selected
+            self.booking_code = None
             self.pending = None
             self._show_confirmation()
             self.output.configure(state='normal')
             self.output.delete('1.0', 'end')
             self.output.configure(state='disabled')
             for msg in messages:
-                self._append('person' if msg['sender'] == 'user' else 'bot', msg['content'])
+                self._append('person' if msg['sender'] == 'user' else 'bot', msg['content'], msg.get('chart'))
             popup.destroy()
 
         tk.Button(popup, text='Mở cuộc trò chuyện', command=choose,
@@ -324,6 +492,8 @@ class ChatPanel(tk.Frame):
             self.controller._chat_booking_handoff = None
         self.session_id = None
         self.pending = None
+        self.booking_code = None
+        self.payment_pending = False
         self._show_confirmation()
         self.output.configure(state='normal')
         self.output.delete('1.0', 'end')
