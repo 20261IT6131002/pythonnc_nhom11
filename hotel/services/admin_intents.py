@@ -14,7 +14,7 @@ def admin_report_plan(message, today=None, previous=None):
     today=today or hotel_today(); q=plain(message).strip(); args={}; previous=previous or {}
     def reply(s):return {'action':'reply','args':{},'reply':s}
     if re.search(r'\bBK-[A-Za-z0-9]{5,20}\b',str(message),re.I):return None
-    if re.search(r'\b(?:huy|xoa|sua|doi|tao|ghi nhan|xac nhan)\s+(?:don|hoa don|giao dich|dat phong|thanh toan|bao cao)\b',q): return None
+    if re.search(r'\b(?:huy|xoa|sua|doi|tao|ghi nhan|xac nhan)\s+(?:don|hoa don|giao dich|dat phong|thanh toan|bao cao)\b',q) and not any(w in q for w in ('ty le huy','so don huy','bao nhieu don huy','don bi huy')): return None
     if re.search(r'\b(?:toi muon|giup toi|hay|can)\s+(?:dat|thue|chot)\s+phong\b',q):return None
     if any(w in q for w in ('ty le lap day','ty le phong','cong suat phong','phong dang co khach','phong dang o','phong dang luu tru','bao nhieu phong co khach','bao nhieu phong dang co khach')):action='occupancy'
     elif 'dich vu' in q and any(w in q for w in ('cao nhat','nhieu nhat','pho bien','top','doanh thu','gia tri phat sinh')):
@@ -23,6 +23,7 @@ def admin_report_plan(message, today=None, previous=None):
     elif any(w in q for w in ('don cho xac nhan','dat phong cho xac nhan','don cho xu ly','don dang cho','don nao cho')):action='pending_bookings'
     elif any(w in q for w in ('nhan phong','check-in','check in','khach den','khach du kien den')) and not any(w in q for w in ('gio','chinh sach')):action='arrivals'
     elif any(w in q for w in ('tra phong','check-out','check out','khach du kien tra')) and not any(w in q for w in ('gio','chinh sach')):action='departures'
+    elif any(w in q for w in ('phuong thuc thanh toan','hinh thuc thanh toan')) and any(w in q for w in ('thong ke','co cau','thuc thu','bao nhieu','theo')):action='payment_mix'
     elif any(w in q for w in ('doanh thu','tien thu','thuc thu','dong tien','tong thu','thu duoc','tien coc','dat coc','hoan tien','cong no','gia tri hoa don','tong gia tri hoa don')) and not re.search(r'\bBK-[A-Za-z0-9]+\b',str(message),re.I):
         action='revenue_compare' if 'so sanh' in q else 'revenue_trend' if any(w in q for w in ('xu huong','tung thang','hang thang','theo thang')) or re.search(r'\b\d+\s*thang\s*(gan day|qua)',q) else 'revenue'
         if action=='revenue':
@@ -30,6 +31,7 @@ def admin_report_plan(message, today=None, previous=None):
             if 'cong no' in q:args['metric']='due'
             elif 'hoan tien' in q and not any(w in q for w in ('doanh thu','thuc thu','tong thu')):args['metric']='refund'
             elif any(w in q for w in ('tien coc','dat coc')) and not any(w in q for w in ('doanh thu','thuc thu','tong thu')):args['metric']='deposit'
+    elif any(w in q for w in ('ty le huy','bao nhieu don huy','so don huy','don bi huy','ty le don huy')):action='cancellation_rate'
     elif any(w in q for w in ('bao nhieu don','so don dat','tong don dat','thong ke dat phong','so luot dat phong')):action='booking_count'
     elif any(w in q for w in ('bao nhieu loai phong','may loai phong','so loai phong','phong theo loai')):action='room_types_count'
     elif (re.search(r'\bcon\s+(?:bao nhieu|may)\s+phong\b',q) or any(w in q for w in ('phong trong','con phong','phong con trong','phong nao con trong','phong co the dat','phong kha dung'))) and any(w in q for w in ('bao nhieu','may phong','con phong','phong trong','phong nao con trong','phong kha dung')):action='room_available'

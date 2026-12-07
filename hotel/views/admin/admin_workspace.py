@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 from datetime import date
+from hotel.models.common import hotel_today
 from hotel.views.components.theme import BACKGROUND, EDGE, FONT, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, text
 from hotel.views.components.widget_helpers import add_tree
 
@@ -69,7 +70,7 @@ def build_admin_sidebar(view, app, allowed_tabs):
 def admin_dashboard(view):
     s=view.c.admin_overview()
     head=tk.Frame(view.body,bg=BACKGROUND); head.pack(fill='x',pady=(0,8))
-    text(head,'Hôm nay · '+date.today().strftime('%d/%m/%Y'),11,NAVY,BACKGROUND,'bold').pack(side='left')
+    text(head,'Hôm nay · '+hotel_today().strftime('%d/%m/%Y'),11,NAVY,BACKGROUND,'bold').pack(side='left')
     ttk.Button(head,text='Làm mới',command=lambda:view._safe(lambda:view.render('dashboard'))).pack(side='right')
     ttk.Button(head,text=f"Đối soát online ({s['payment_queue']})",command=lambda:view._safe(view._review_online_payment)).pack(side='right',padx=6)
     cards=tk.Frame(view.body,bg=BACKGROUND); cards.pack(fill='x',pady=(0,12))
@@ -87,6 +88,13 @@ def admin_dashboard(view):
     for i,(label,value,key) in enumerate([('Dự kiến nhận phòng',s['arrivals'],'arrivals'),('Đến hạn trả phòng',s['departures'],'departures'),('Đơn chờ xác nhận',s['pending'],'pending')]):
         b=tk.Button(line,text=f'{label}: {value}',command=lambda k=key:open_bookings(view,k),bg='#edf3f8',fg=NAVY,bd=0,font=(FONT,10,'bold'),pady=9,cursor='hand2')
         b.grid(row=0,column=i,padx=3,sticky='ew'); line.grid_columnconfigure(i,weight=1)
+    occupancy=tk.Frame(view.body,bg=WHITE,padx=12,pady=7,highlightbackground=EDGE,highlightthickness=1);occupancy.pack(fill='x',pady=(0,8))
+    text(occupancy,f"Công suất hiện tại: {s['occupied']}/{s['rooms']} phòng có khách",10,NAVY,WHITE,'bold').pack(side='left')
+    bar=tk.Canvas(occupancy,height=14,width=220,bg=WHITE,highlightthickness=0);bar.pack(side='right',fill='x',expand=True,padx=(16,0))
+    def draw_bar(event):
+        bar.delete('all');bar.create_rectangle(0,1,event.width,13,fill='#e0ebe6',outline='')
+        if s['rooms'] and s['occupied']:bar.create_rectangle(0,1,event.width*min(1,s['occupied']/s['rooms']),13,fill='#285d83',outline='')
+    bar.bind('<Configure>',draw_bar)
     panel=tk.Frame(view.body,bg=WHITE,highlightbackground=EDGE,highlightthickness=1,padx=12,pady=10); panel.pack(fill='both',expand=True)
     top=tk.Frame(panel,bg=WHITE); top.pack(fill='x')
     text(top,'Đặt phòng gần đây',12,NAVY,WHITE,'bold').pack(side='left')
@@ -103,7 +111,7 @@ def admin_bookings(view):
     # Keep operational fallback explicit; the original screens still enforce business rules.
     panel=tk.Frame(view.body,bg=WHITE,highlightbackground=EDGE,highlightthickness=1,padx=12,pady=12); panel.pack(fill='both',expand=True)
     filters=tk.Frame(panel,bg=WHITE); filters.pack(fill='x')
-    options={'all':'Tất cả','arrivals':'Nhận hôm nay','departures':'Đến hạn trả','pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn'}
+    options={'all':'Tất cả','arrivals':'Nhận hôm nay','departures':'Đến hạn trả','pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}
     inv={v:k for k,v in options.items()}
     kind=tk.StringVar(value=options.get(getattr(view,'_admin_booking_filter','all'),'Tất cả'))
     query=tk.StringVar()
@@ -119,7 +127,7 @@ def admin_bookings(view):
         view._admin_booking_advanced=True; view.render('bookings')
     def load(*_):
         view._admin_booking_filter=inv[kind.get()]
-        today=date.today().isoformat(); key=inv[kind.get()]; needle=query.get().strip().casefold()
+        today=hotel_today().isoformat(); key=inv[kind.get()]; needle=query.get().strip().casefold()
         rows=[dict(r, status=r.get('effective_status',r['status'])) for r in view.c.table('bookings')]
         def match(r):
             status=r['status']
@@ -131,10 +139,8 @@ def admin_bookings(view):
         summary.configure(text=f'{len(view.rows)} đơn đặt phòng • Lễ tân thực hiện nhận/trả phòng hằng ngày.')
         view.tree.bind('<Double-Button-1>',lambda e:view._safe(details) if view.tree.identify_row(e.y) else None)
     def details():
-        from tkinter import messagebox
-        r=view._chosen()
-        from hotel.views.components.widget_helpers import pretty
-        messagebox.showinfo('Chi tiết đặt phòng',f"Mã: {r['code']}\nKhách: {r['customer']}\nSĐT: {r['phone']}\nPhòng: {r['room']}\nNgày nhận: {r['checkin']}\nNgày trả: {r['checkout']}\nTrạng thái: {pretty(r['status'])}\nTiền phòng dự kiến: {r['estimate']}\n{r['deposit']}",parent=view.winfo_toplevel())
+        from hotel.views.components.booking_detail import staff_detail
+        staff_detail(view, view._chosen())
     ttk.Button(filters,text='Lọc',command=lambda:view._safe(load)).pack(side='left',padx=6)
     entry = next(w for w in filters.winfo_children() if isinstance(w, ttk.Entry))
     entry.bind('<Return>', lambda e:view._safe(load))

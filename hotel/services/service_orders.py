@@ -65,7 +65,8 @@ def booking_details(db, booking, actor_id):
     service_total = sum((usage.unit_price * usage.quantity for usage in usages), Decimal('0'))
     open_total = sum((order.unit_price * order.quantity for order in orders
                       if order.status in OPEN_STATUSES), Decimal('0'))
-    room_total = booking.nightly_price * (booking.checkout_date - booking.checkin_date).days
+    from hotel.services.business import room_charge
+    room_total = room_charge(booking)
     promotion = db.get(BookingPromotion, booking.id)
     discount = min(room_total, promotion.discount_amount) if promotion else Decimal('0')
     invoice = booking.invoice

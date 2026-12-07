@@ -5,7 +5,9 @@ Python and an authenticated user role; booking creates require confirmation.
 """
 from __future__ import annotations
 
+from decimal import Decimal
 import json
+import logging
 import os
 import re
 from uuid import uuid4
@@ -17,13 +19,14 @@ from hotel.services import business, pdf_service
 from pathlib import Path
 
 from hotel.models.chat import ChatSession, ChatMessage, ChatToolCall
-from hotel.models.common import utc_now
+from hotel.models.common import utc_now, hotel_today
 from hotel.services import chatbot as legacy_chatbot
 from hotel.services.chatbot_engine import execute, wants_to_book, booking_fields, booking_dialogue, mutation_intent, staff_booking_dialogue, _booking_plain
 from hotel.services.gemini_client import GeminiError, ROLE_ACTIONS, plan_message
 from hotel.services.admin_intents import admin_report_plan
 from hotel.services.admin_reports import REPORTS, execute_report
 from hotel.services.frontdesk import FRONT_ACTIONS, front_plan, execute_front
+from hotel.services.assistant_queries import lookup_plan, run_query
 
 
 def _as_json(value):
@@ -90,61 +93,79 @@ class ChatControllerMixin:
         # Pricing / room search remain public. A booking request never calls
         # a date parser or booking tool for unauthenticated guests.
         mutation = mutation_intent(message, role)
-        q = _booking_plain(message)
-        draft = context.get('booking_flow') or context.get('staff_booking_flow') or context.get('search_flow') or context.get('quote') or context.get('search') or {}
-        parsed = booking_fields(message, draft)
-        has_slots = any(parsed.get(k) != draft.get(k) for k in ('checkin','checkout','guests','nights','room_number','date_error'))
-        slot_reply = has_slots or bool(re.search(r'\b(?:ngay|thang|dem|nguoi|khach|phong so|nhan ngay|tra ngay)\b|\d{1,2}/\d{1,2}', q))
-        # A bare room number after an actual search is a selection, not a new date.
-        booking_intent = wants_to_book(message) or bool(context.get('search') and re.fullmatch(r'\s*(?:(?:chon|lay)\s+)?\d{2,5}\s*', q))
+        q = _booking_plain(message).strip(' ?!.')
+        active_booking = context.get('booking_flow') or context.get('staff_booking_flow')
+        active_search = context.get('search_flow')
+        draft = active_booking or active_search or context.get('quote') or context.get('search') or {}
+        parsed = booking_fields(message, draft, today=hotel_today())
+        slot_keys = ('checkin','checkout','guests','nights','room_number','room_numbers','room_count','date_error')
+        has_slots = any(parsed.get(k) != draft.get(k) for k in slot_keys)
+        selection = bool(re.fullmatch(r'(?:(?:toi |minh |em )?(?:chon|lay|dat)\s+)?(?:phong\s*(?:so\s*)?)?\d{2,5}(?:\s*(?:,|va|;|phong)\s*(?:phong\s*)?\d{2,5})*(?:\s+(?:nhe|a|di|do))?', q))
+        choosing = selection and bool(active_booking or active_search or context.get('search') or context.get('quote'))
+        booking_intent = wants_to_book(message) or choosing
         guest_booking_gate = role == 'guest' and booking_intent
-        staff_booking_flow = role in ('admin','receptionist') and (booking_intent or bool(context.get('staff_booking_flow')))
-        customer_booking_flow = role == 'customer' and (booking_intent or bool(context.get('booking_flow')))
-        ongoing_search = bool(context.get('search_flow'))
-        code_match = re.search(r'\bBK-[A-Za-z0-9]{5,20}\b', message, re.I)
+        booking_action = 'booking_dialogue' if role == 'customer' else 'staff_booking_dialogue'
         stopping = any(x in q for x in ('khong dat nua','huy yeu cau','dung dat phong','thoi khong dat'))
+        code_match = re.search(r'\bBK-[A-Za-z0-9]{5,20}\b', message, re.I)
+        policy_question = any(x in q for x in ('gio nhan phong','gio tra phong','dia chi khach san','chinh sach'))
+        search_intent = any(x in q for x in ('tim phong','phong trong','con phong')) and not wants_to_book(message)
+        # A report must have an explicit reporting signal to interrupt a booking.
+        # "nhận phòng ngày mai" is a date answer; "khách nhận phòng ngày mai" is a report.
+        explicit_report = bool(re.search(r'\b(?:bao nhieu|may phong|tong so|thong ke|bao cao|doanh thu|thuc thu|ty le|cong suat|khach nhan phong|khach tra phong|khach den|khach dang|danh sach|cong viec|cho doi soat|hoa don chua|yeu cau dich vu|bieu do|cao nhat|nhieu nhat|cong no|so don|tong thu)\b', q))
+        slot_reply = has_slots or bool(re.search(r'\b(?:ngay|thang|dem|nguoi|khach|phong so|nhan ngay|tra ngay)\b|\d{1,2}/\d{1,2}', q))
         report_plan = admin_report_plan(message, previous=context.get('last_admin_report')) if role == 'admin' else (front_plan(message, previous=context.get('last_front_report')) if role == 'receptionist' else None)
-        if report_plan:
-            plan = report_plan
-        elif mutation:
+        query_plan = lookup_plan(role, message, context)
+        report_selected = False
+        if mutation and not (query_plan and query_plan.get('action') == 'assistant_booking' and mutation.get('tool') == 'staff_status' and mutation.get('status') in ('checked_in','checked_out')):
             plan = {'action': 'mutation_prepare', 'args': mutation}
+        elif stopping:
+            plan = {'action': 'stop_flow', 'args': {}}
+        elif query_plan:
+            plan = query_plan
         elif role == 'customer' and any(x in q for x in ('dat phong cua toi','lich su dat phong','don cua toi')):
             plan = {'action': 'my_bookings', 'args': {}}
         elif code_match and role != 'guest':
             plan = {'action': 'invoice_lookup' if 'hoa don' in q else ('booking_lookup' if role == 'customer' else 'staff_booking_lookup'), 'args': {'code': code_match[0].upper()}}
-        elif stopping:
-            plan = {'action': 'stop_flow', 'args': {}}
         elif guest_booking_gate:
             plan = {'action': 'login_gate', 'args': {}}
-        elif any(x in q for x in ('gio nhan phong','gio tra phong','dia chi khach san','chinh sach')):
+        elif role != 'guest' and booking_intent and not policy_question and not explicit_report:
+            plan = {'action': booking_action, 'args': {}}
+        elif policy_question:
             plan = {'action': 'hotel_info', 'args': {}}
-        elif staff_booking_flow and (booking_intent or slot_reply or parsed.get('date_error') or q in ('ok','dong y','chot','tiep tuc')):
-            plan = {'action': 'staff_booking_dialogue', 'args': {}}
-        elif customer_booking_flow and (booking_intent or slot_reply or parsed.get('date_error') or q in ('ok','dong y','chot','tiep tuc')):
-            plan = {'action': 'booking_dialogue', 'args': {}}
-        elif (ongoing_search and has_slots) or ('phong' in q and (has_slots or any(x in q for x in ('tim phong','phong trong','con phong')))):
+        elif search_intent and 'tim phong' in q:
             plan = {'action': 'search_dialogue', 'args': {}}
+        elif active_booking and not explicit_report and (slot_reply or q in ('ok','dong y','chot','tiep tuc')):
+            plan = {'action': booking_action, 'args': {}}
+        elif (active_search and has_slots and not explicit_report) or (search_intent and (has_slots or not report_plan or 'tim phong' in q)):
+            plan = {'action': 'search_dialogue', 'args': {}}
+        elif report_plan:
+            plan = report_plan
+            report_selected = True
         elif any(x in q for x in ('loai phong','gia phong','hang phong')):
             plan = {'action': 'room_prices', 'args': {}}
         elif role in ('guest','customer') and any(x in q for x in ('dich vu','tien ich')):
             plan = {'action': 'service_list', 'args': {}}
+        elif q in ('ban la ai','ban co the lam gi','giup toi voi','tro giup','huong dan','ban giup duoc gi'):
+            plan = {'action':'reply','args':{},'reply': 'Mình là trợ lý GrandStay. Bạn cứ nói yêu cầu bằng tiếng Việt, không cần theo mẫu. Mình có thể tìm phòng, hỗ trợ đặt phòng và tra cứu thông tin theo quyền tài khoản của bạn.'}
         else:
             try:
                 plan = plan_message(role, message, history, context)
+                if plan.get('action') == 'reply':
+                    # Free conversation is allowed only for non-business topics.
+                    # Never publish an unverified model answer about hotel facts.
+                    social = bool(re.fullmatch(r'(?:chao|xin chao|hello|hi|cam on(?: ban)?|tam biet|bye|chuc ban ngay tot lanh|ban khoe khong|ban ten gi|ban la ai|rat vui duoc gap ban)(?: nhe| a)?', q))
+                    if not social:
+                        plan = {'action':'reply','args':{},'reply': 'Mình chưa xác định được yêu cầu này. Bạn nói thêm điều muốn tìm hiểu nhé; nếu đang đặt phòng, mình vẫn giữ thông tin bạn đã cung cấp.'}
             except GeminiError:
-                # Safe, non-writing fallback. Never fabricate prices or results.
-                if role == 'admin' and not (booking_intent or (staff_booking_flow and slot_reply)):
-                    plan = {'action': 'reply', 'args': {}, 'reply': 'Bạn muốn xem số phòng, doanh thu, lượt đặt phòng hay dịch vụ? Bạn có thể nói rõ hơn một chút nhé.'}
-                elif role == 'receptionist' and not (booking_intent or (staff_booking_flow and slot_reply)):
-                    plan = {'action': 'reply', 'args': {}, 'reply': 'Bạn muốn xem khách đến, khách trả phòng, phòng trống, thanh toán hay yêu cầu dịch vụ? Bạn nói rõ hơn một chút nhé.'}
-                elif customer_booking_flow:
-                    plan = {'action': 'booking_dialogue', 'args': {}}
-                elif staff_booking_flow:
-                    plan = {'action': 'staff_booking_dialogue', 'args': {}}
-                elif ongoing_search:
-                    plan = {'action': 'search_dialogue', 'args': {}}
+                if q in ('ok','dong y','chot','tiep tuc'):
+                    reply = 'Được nhé. Bạn muốn mình hỗ trợ tiếp điều gì?'
+                elif role == 'admin':
+                    reply = 'Bạn muốn xem số phòng, doanh thu, lượt đặt phòng hay dịch vụ?'
+                elif role == 'receptionist':
+                    reply = 'Bạn muốn xem khách đến, khách trả phòng, phòng trống, thanh toán hay yêu cầu dịch vụ?'
                 else:
-                    plan = {'action': 'reply', 'args': {}, 'reply': 'Mình chưa hiểu rõ yêu cầu. Bạn có thể hỏi giá phòng, tìm phòng theo ngày, đặt phòng hoặc tra cứu đơn.'}
+                    reply = 'Mình có thể tìm phòng, tư vấn giá, hỗ trợ đặt phòng hoặc tra cứu đơn. Bạn muốn làm gì tiếp theo?'
+                plan = {'action': 'reply', 'args': {}, 'reply': reply}
 
         action, args = plan['action'], plan['args']
         with self._session() as db:
@@ -157,7 +178,9 @@ class ChatControllerMixin:
             pending_request = None
             report_chart = None
             try:
-                if role == 'admin' and action in REPORTS:
+                if action in ('assistant_booking','assistant_phone','assistant_own'):
+                    reply_text, changes = run_query(db, role, user_id, action, args)
+                elif role == 'admin' and action in REPORTS:
                     reply_text, report_chart = execute_report(db, action, args)
                     changes = {'last_admin_report': {'action': action, 'args': args}}
                 elif role == 'receptionist' and action in FRONT_ACTIONS:
@@ -166,7 +189,7 @@ class ChatControllerMixin:
                 elif action == 'login_gate':
                     # Preserve only non-personal selections from a guest session.
                     previous = context.get('search_flow') or context.get('quote') or context.get('search') or {}
-                    selected = booking_fields(message, previous)
+                    selected = booking_fields(message, previous, today=hotel_today())
                     selected['intent'] = 'booking'
                     self._chat_booking_handoff = selected
                     reply_text = ('Để đặt phòng, bạn cần ĐĂNG NHẬP hoặc ĐĂNG KÝ tài khoản '
@@ -182,19 +205,22 @@ class ChatControllerMixin:
                     reply_text, pending_request = self._chat_prepare_mutation(db, role, user_id, args)
                     changes = {}
                 elif action == 'staff_booking_dialogue':
+                    base = context.get('staff_booking_flow') or context.get('search_flow') or context.get('search') or context.get('quote') or {}
                     reply_text, changes, pending_request = staff_booking_dialogue(
-                        db, role, user_id, message, context)
+                        db, role, user_id, message, {**context, 'staff_booking_flow': {**base, 'active': True}})
                 elif action == 'booking_dialogue':
+                    base = context.get('booking_flow') or context.get('search_flow') or context.get('search') or context.get('quote') or {}
                     reply_text, changes, pending_request = booking_dialogue(
-                        db, role, user_id, message, context)
+                        db, role, user_id, message, {**context, 'booking_flow': {**base, 'active': True}})
                 elif action in ('search_dialogue', 'room_search'):
-                    base = context.get('search_flow') or context.get('search') or {}
-                    parsed = booking_fields(message, base)
+                    base = context.get('search_flow') or context.get('booking_flow') or context.get('staff_booking_flow') or context.get('search') or {}
+                    base = {k:v for k,v in base.items() if k in ('checkin','checkout','guests','nights','room_count','date_error')}
+                    parsed = booking_fields(message, base, today=hotel_today())
                     for k in ('checkin','checkout','guests'):
                         if not parsed.get(k) and args.get(k):
                             parsed[k] = args[k]
                     parsed['active'] = True
-                    changes = {'search_flow': parsed}
+                    changes = {'search_flow': parsed, 'booking_flow': None, 'staff_booking_flow': None, 'booking_draft': None, 'quote': None, 'search': None}
                     if parsed.get('date_error'):
                         reply_text = parsed['date_error']
                     elif not parsed.get('checkin'):
@@ -205,12 +231,18 @@ class ChatControllerMixin:
                         reply_text = 'Bạn đi bao nhiêu người để mình tìm phòng phù hợp?'
                     else:
                         search_args = {k: parsed[k] for k in ('checkin','checkout','guests')}
+                        search_args['room_count'] = parsed.get('room_count',1)
                         if args.get('room_type'):
                             search_args['room_type'] = args['room_type']
                         try:
                             reply_text, result_changes, _ = execute(db, role, user_id, 'room_search', search_args, context)
                             changes.update(result_changes)
-                            changes['search_flow'] = None
+                            if result_changes.get('search'):
+                                changes['search_flow'] = None
+                                changes['quote'] = None
+                            else:
+                                changes['search'] = None
+                                changes['quote'] = None
                         except ValueError as exc:
                             reply_text = str(exc) + ' Bạn có thể sửa ngày nhận/trả phòng.'
                     pending_request = None
@@ -219,7 +251,7 @@ class ChatControllerMixin:
                     changes = {}
                 elif role == 'guest' and action == 'booking_prepare':
                     previous = context.get('quote') or context.get('search') or {}
-                    selected = booking_fields(message, {**previous, **args})
+                    selected = booking_fields(message, {**previous, **args}, today=hotel_today())
                     selected['intent'] = 'booking'
                     self._chat_booking_handoff = selected
                     reply_text = ('Vui lòng ĐĂNG NHẬP hoặc ĐĂNG KÝ trước khi đặt phòng. '
@@ -240,14 +272,15 @@ class ChatControllerMixin:
                     reply_text, changes, pending_request = execute(db, role, user_id,
                                                                    action, args, context)
             except (ValueError, PermissionError) as exc:
-                reply_text, changes = str(exc), {}
-            if role in ('admin','receptionist'):
+                reply_text, changes = str(exc), ({'last_booking_code': None} if action=='assistant_booking' else {})
+            if role in ('guest','customer','admin','receptionist'):
                 reply_text = re.sub(r'(?i)\b(?:MySQL|SQLAlchemy|SQL|Gemini|API)\b', 'hệ thống', reply_text)
-            if report_plan or (role == 'admin' and action in REPORTS):
+            # Keep an active booking while answering read-only queries. An explicit
+            # report clears only an incomplete/stale search, not a valid booking draft.
+            if report_selected and not (context.get('booking_flow') or {}).get('active') and not (context.get('staff_booking_flow') or {}).get('active'):
                 changes.update({'staff_booking_flow': None, 'booking_flow': None, 'search_flow': None, 'booking_draft': None, 'quote': None, 'search': None})
-                # Reporting is a new intent: cancel obsolete unconfirmed booking prompts.
-                for old in db.scalars(select(ChatToolCall).where(ChatToolCall.session_id == session.id, ChatToolCall.status == 'awaiting_confirmation')).all():
-                    old.status = 'cancelled'
+            if action in REPORTS or action in ('booking_dialogue','staff_booking_dialogue','search_dialogue','room_search','stop_flow','assistant_phone','assistant_own'):
+                changes.setdefault('last_booking_code', None)
             context.update(changes)
             login_required = bool(role == 'guest' and action in ('login_gate', 'booking_prepare'))
             if login_required and action == 'booking_prepare' and changes.get('quote'):
@@ -264,12 +297,19 @@ class ChatControllerMixin:
                 pending_request = None
                 login_required = True
                 reply_text = 'Bạn cần đăng nhập/đăng ký trước khi đặt phòng. Chưa tạo đơn.'
-            # Any new chat message replaces the previous unsubmitted confirmation.
+            # Confirmation survives small talk and read-only requests. Only an
+            # actual change of booking intent or explicit cancellation invalidates it.
             old_calls = db.scalars(select(ChatToolCall).where(
                 ChatToolCall.session_id == session.id,
                 ChatToolCall.status == 'awaiting_confirmation').with_for_update()).all()
+            invalidates = bool(pending_request or action in ('stop_flow','login_gate','mutation_prepare','booking_dialogue','staff_booking_dialogue','search_dialogue','room_search','booking_prepare'))
             for old in old_calls:
-                old.status = 'cancelled'
+                if invalidates or utc_now() - old.created_at > timedelta(minutes=15):
+                    old.status = 'cancelled'
+                elif old.tool_name == 'create_booking':
+                    confirmation = self._booking_confirmation(old.idempotency_key, _as_json(old.arguments_json))
+                else:
+                    confirmation = {'token': old.idempotency_key, 'label': 'Xác nhận thao tác', 'otp_required': False}
             if pending_request:
                 token = str(uuid4())
                 tool_name = pending_request.get('_tool', 'create_booking')
@@ -353,7 +393,7 @@ class ChatControllerMixin:
                 if handoff.get('room_number') and handoff.get('checkin') and handoff.get('checkout') and handoff.get('guests'):
                     reply_text, changes, request = execute(
                         db, role, user_id, 'booking_prepare',
-                        {'room_id': handoff['room_number'], 'checkin': handoff['checkin'],
+                        {'room_id': handoff['room_number'], 'room_numbers':handoff.get('room_numbers'), 'room_count':handoff.get('room_count',1), 'checkin': handoff['checkin'],
                          'checkout': handoff['checkout'], 'guests': handoff['guests']},
                         safe_context)
                     changes['booking_flow'] = dict(handoff)
@@ -411,7 +451,7 @@ class ChatControllerMixin:
                     Booking.id != booking.id)) is not None:
                 raise ValueError('Phòng đã có lịch trùng trong khoảng ngày mới.')
             return (f'Đổi lịch đơn {booking.code} thành {start:%d/%m/%Y}–{end:%d/%m/%Y}? '
-                    'Giá phòng/đêm hiện giữ theo đơn gốc; tổng tiền thay đổi theo số đêm.',
+                    'Giá các đêm trùng được giữ, các đêm mới tính theo bảng giá hiện tại.',
                     {'_tool': tool, 'code': booking.code, 'checkin': start.isoformat(), 'checkout': end.isoformat()})
         if tool == 'customer_cancel':
             if role != 'customer' or not db.scalar(select(Customer.id).where(
@@ -476,9 +516,7 @@ class ChatControllerMixin:
                 if db.scalar(business.conflicting_query(booking.room_id, start, end).where(
                         Booking.id != booking.id)) is not None:
                     raise ValueError('Phòng không còn trống trong khoảng ngày mới.')
-                booking.checkin_date, booking.checkout_date = start, end
-                business.log_event(db, user_id, 'booking.reschedule', booking.code)
-                db.commit()
+                business.reschedule_booking(db, booking, start, end, user_id)
                 return f'Đã đổi lịch {booking.code} thành {start:%d/%m/%Y}–{end:%d/%m/%Y}.', None
             if tool == 'customer_cancel':
                 if role != 'customer' or not db.scalar(select(Customer.id).where(
@@ -495,6 +533,10 @@ class ChatControllerMixin:
                 raise PermissionError('Chỉ nhân viên được thực hiện thao tác này.')
             if tool == 'staff_status':
                 business.validate_stay_schedule(db, booking, args['status'])
+                if args['status']=='checked_out' and booking.invoice:
+                    from hotel.services.finance import booking_net_paid
+                    if booking_net_paid(booking)>booking.invoice.total_amount:
+                        raise ValueError('Khách đã trả thừa. Hãy xử lý hoàn tiền trước khi trả phòng.')
                 business.change_booking_status(db, booking, args['status'], user_id)
                 return f'Đã cập nhật {booking.code} → {args["status"]}.', None
             if tool == 'staff_add_service':
@@ -569,10 +611,12 @@ class ChatControllerMixin:
                         values[key] = str(booking_form.get(key, '')).strip()[:160]
                     if len(values['name']) < 2 or not re.fullmatch(r'\+?\d[\d .-]{6,18}\d', values['phone']):
                         raise ValueError('Vui lòng nhập họ tên và số điện thoại hợp lệ.')
-                room = db.get(Room, int(values['room_id']))
-                if not room or not room.active:
+                rooms = [db.get(Room, int(rid)) for rid in (values.get('room_ids') or [values['room_id']])]
+                if any(not room or not room.active for room in rooms):
                     raise ValueError('Phòng không còn hoạt động, vui lòng tìm lại phòng.')
-                if values.get('nightly_price') is not None and str(room.room_type.nightly_price) != values['nightly_price']:
+                start, end = date.fromisoformat(values['checkin']), date.fromisoformat(values['checkout'])
+                total = sum((business.booking_total_price(db, room.room_type, start, end) for room in rooms), Decimal('0'))
+                if values.get('nightly_price') is not None and business.money(total / (end-start).days) != business.money(values['nightly_price']):
                     raise ValueError('Giá phòng đã thay đổi. Vui lòng chọn lại phòng để xem giá mới.')
             if tool == 'create_booking' and role == 'customer':
                 values.pop('customer_id', None)
@@ -617,7 +661,11 @@ class ChatControllerMixin:
                 result = f'Đơn {already} đã được lưu. Mở thanh toán để kiểm tra trạng thái.' if role == 'customer' else f'Đặt phòng {already} đã được lưu thành công. Dùng mã này để tra cứu.'
                 status = 'completed'
             else:
-                result = 'Không thể hoàn tất yêu cầu: ' + str(exc)
+                if isinstance(exc, (ValueError, PermissionError)):
+                    result = 'Không thể hoàn tất yêu cầu: ' + str(exc)
+                else:
+                    logging.getLogger(__name__).exception('Chat mutation failed')
+                    result = 'Chưa thể hoàn tất yêu cầu do lỗi hệ thống. Vui lòng kiểm tra lịch sử đơn trước khi thử lại.'
                 status = 'failed'
         try:
             with self._session() as db:

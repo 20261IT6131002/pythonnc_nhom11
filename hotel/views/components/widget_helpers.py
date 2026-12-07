@@ -2,25 +2,63 @@ from __future__ import annotations
 
 import tkinter as tk
 import calendar
-from datetime import date
+from datetime import date, timedelta
+from hotel.models.common import hotel_today
 from tkinter import messagebox, ttk
 
 
-def date_entry(parent, variable, width=16):
-    """Read-only date field with an in-app calendar picker (YYYY-MM-DD)."""
+def _read_date(value):
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def checkout_minimum(checkin):
+    """The earliest checkout is today or one day after arrival, whichever is later."""
+    start = _read_date(checkin.get()) or hotel_today()
+    return max(hotel_today(), start + timedelta(days=1))
+
+
+def adjust_checkout(checkin, checkout):
+    start = _read_date(checkin.get())
+    end = _read_date(checkout.get())
+    if start is not None and (end is None or end < checkout_minimum(checkin)):
+        checkout.set(checkout_minimum(checkin).isoformat())
+
+
+def refresh_booking_dates(checkin, checkout):
+    """Refresh stale search defaults, without replacing an intentionally blank date."""
+    start = _read_date(checkin.get())
+    if start is not None and start < hotel_today():
+        checkin.set(hotel_today().isoformat())
+    if checkout.get():
+        adjust_checkout(checkin, checkout)
+
+
+def date_entry(parent, variable, width=16, *, min_date=None, on_select=None):
+    """Read-only calendar. min_date may be a date or a callable evaluated on selection.
+
+    Historical filters remain unrestricted unless the caller explicitly supplies a bound.
+    """
     holder = ttk.Frame(parent)
     entry = ttk.Entry(holder, textvariable=variable, width=width, state='readonly')
     entry.pack(side='left', fill='x', expand=True)
 
+    def lower_bound():
+        return min_date() if callable(min_date) else min_date
+
     def open_picker():
-        try:
-            current = date.fromisoformat(variable.get())
-        except (ValueError, TypeError):
-            current = date.today()
+        current = _read_date(variable.get()) or hotel_today()
+        lower = lower_bound()
+        if lower is not None and current < lower:
+            current = lower
         year, month = current.year, current.month
-        popup = tk.Toplevel(parent.winfo_toplevel())
+        owner = parent.winfo_toplevel()
+        old_grab = owner.grab_current()
+        popup = tk.Toplevel(owner)
         popup.title('Chọn ngày')
-        popup.transient(parent.winfo_toplevel())
+        popup.transient(owner)
         popup.resizable(False, False)
         panel = ttk.Frame(popup, padding=12)
         panel.pack(fill='both', expand=True)
@@ -30,37 +68,69 @@ def date_entry(parent, variable, width=16):
         title.pack(side='left', fill='x', expand=True)
         grid = ttk.Frame(panel)
         grid.pack()
+        style = ttk.Style(popup)
+        style.map('CalendarDay.TButton', foreground=[('disabled', '#a6adb5')],
+                  background=[('disabled', '#eef0f3')])
+
+        def close():
+            popup.destroy()
+            if old_grab is not None and old_grab.winfo_exists():
+                old_grab.grab_set()
 
         def draw():
-            title.configure(text=f'{calendar.month_name[month]} {year}')
+            lower = lower_bound()
+            title.configure(text=f'Tháng {month:02d}/{year}')
+            prev.configure(state='disabled' if year == 1 and month == 1 or
+                           (lower is not None and (year, month) <= (lower.year, lower.month)) else 'normal')
+            nxt.configure(state='disabled' if (year, month) == (9999, 12) else 'normal')
+            today_button.configure(state='disabled' if lower is not None and hotel_today() < lower else 'normal')
             for child in grid.winfo_children():
                 child.destroy()
             for col, name in enumerate(('T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN')):
                 ttk.Label(grid, text=name, width=4, anchor='center').grid(row=0, column=col, pady=3)
-            for row, week in enumerate(calendar.monthcalendar(year, month), 1):
+            for row, week in enumerate(calendar.Calendar(0).monthdayscalendar(year, month), 1):
                 for col, number in enumerate(week):
                     if number:
-                        ttk.Button(grid, text=str(number), width=3,
-                            command=lambda day=number: choose(day)).grid(row=row, column=col, padx=1, pady=1)
+                        value = date(year, month, number)
+                        blocked = lower is not None and value < lower
+                        ttk.Button(grid, text=str(number), width=3, style='CalendarDay.TButton',
+                                   state='disabled' if blocked else 'normal',
+                                   command=lambda day=value: choose(day)).grid(row=row, column=col, padx=1, pady=1)
 
-        def choose(day):
-            variable.set(date(year, month, day).isoformat())
-            popup.destroy()
+        def choose(value):
+            lower = lower_bound()
+            if lower is not None and value < lower:
+                draw()
+                return
+            variable.set(value.isoformat())
+            if on_select is not None:
+                on_select()
+            close()
 
         def shift(amount):
             nonlocal year, month
-            year, month = (year + (month - 1 + amount) // 12,
-                           (month - 1 + amount) % 12 + 1)
+            y, m = (year + (month - 1 + amount) // 12, (month - 1 + amount) % 12 + 1)
+            lower = lower_bound()
+            if not 1 <= y <= 9999 or (lower is not None and (y, m) < (lower.year, lower.month)):
+                return
+            year, month = y, m
             draw()
 
-        ttk.Button(heading, text='‹', width=3, command=lambda: shift(-1)).pack(side='left')
-        ttk.Button(heading, text='›', width=3, command=lambda: shift(1)).pack(side='right')
-        ttk.Button(panel, text='Hôm nay', command=lambda: (variable.set(date.today().isoformat()), popup.destroy())).pack(fill='x', pady=(8, 0))
+        prev = ttk.Button(heading, text='‹', width=3, command=lambda: shift(-1))
+        prev.pack(side='left')
+        nxt = ttk.Button(heading, text='›', width=3, command=lambda: shift(1))
+        nxt.pack(side='right')
+        today_button = ttk.Button(panel, text='Hôm nay', style='CalendarDay.TButton', command=lambda: choose(hotel_today()))
+        today_button.pack(fill='x', pady=(8, 0))
+        if min_date is not None:
+            ttk.Label(panel, text='Các ngày màu xám không thể chọn.').pack(pady=(6, 0))
         draw()
+        popup.protocol('WM_DELETE_WINDOW', close)
+        popup.bind('<Escape>', lambda _event: close())
         popup.grab_set()
         popup.update_idletasks()
-        x = parent.winfo_toplevel().winfo_rootx() + 40
-        y = parent.winfo_toplevel().winfo_rooty() + 40
+        x = owner.winfo_rootx() + 40
+        y = owner.winfo_rooty() + 40
         popup.geometry(f'+{x}+{y}')
 
     ttk.Button(holder, text='📅', width=3, command=open_picker).pack(side='left', padx=(4, 0))
@@ -68,7 +138,14 @@ def date_entry(parent, variable, width=16):
     return holder
 
 
-def form_dialog(parent, title, fields):
+def booking_date_entry(parent, variable, checkin, checkout, width=16):
+    if variable is checkin:
+        return date_entry(parent, variable, width, min_date=hotel_today,
+                          on_select=lambda: adjust_checkout(checkin, checkout))
+    return date_entry(parent, variable, width, min_date=lambda: checkout_minimum(checkin))
+
+
+def form_dialog(parent, title, fields, *, locked_fields=()):
     """fields: (key, label, initial, choices or None, secret optional)."""
     dialog = tk.Toplevel(parent)
     dialog.title(title)
@@ -79,20 +156,25 @@ def form_dialog(parent, title, fields):
     panel.pack(fill='both', expand=True)
     ttk.Label(panel, text=title, style='FormTitle.TLabel').grid(
         row=0, column=0, columnspan=2, pady=(0, 16), sticky='w')
-    vars_ = {}
+    vars_ = {field[0]: tk.StringVar(value=str(field[2])) for field in fields}
     first = None
     for i, field in enumerate(fields, 1):
         key, label, default = field[:3]
         choices = field[3] if len(field) > 3 else None
         secret = field[4] if len(field) > 4 else False
         ttk.Label(panel, text=label).grid(row=i, column=0, sticky='w', padx=(0, 12), pady=6)
-        v = tk.StringVar(value=str(default))
-        vars_[key] = v
+        v = vars_[key]
         date_field = key in {'checkin', 'checkout', 'birth_date', 'starts_on', 'ends_on', 'scheduled_date',
                              'start_date', 'end_date', 'date_from', 'date_to'}
-        if choices is not None:
+        if key in locked_fields:
+            widget = ttk.Entry(panel, textvariable=v, width=38, state='readonly')
+        elif choices is not None:
             widget = ttk.Combobox(panel, textvariable=v, values=choices,
                                   state='readonly', width=35)
+        elif key in {'checkin', 'checkout'} and {'checkin', 'checkout'} <= vars_.keys():
+            widget = booking_date_entry(panel, v, vars_['checkin'], vars_['checkout'], 32)
+        elif key in {'checkin', 'checkout', 'scheduled_date'}:
+            widget = date_entry(panel, v, 32, min_date=hotel_today)
         elif date_field:
             widget = date_entry(panel, v, 32)
         else:
@@ -102,7 +184,17 @@ def form_dialog(parent, title, fields):
     dialog.result = None
 
     def submit(event=None):
-        dialog.result = {key: var.get().strip() for key, var in vars_.items()}
+        values = {key: var.get().strip() for key, var in vars_.items()}
+        for key in ('checkin', 'checkout', 'scheduled_date'):
+            if key not in values or key in locked_fields or (key == 'scheduled_date' and not values[key]):
+                continue
+            lower = checkout_minimum(vars_['checkin']) if key == 'checkout' and 'checkin' in vars_ else hotel_today()
+            chosen = _read_date(values[key])
+            if chosen is None or chosen < lower:
+                label = {'checkin': 'Ngày nhận phòng', 'checkout': 'Ngày trả phòng', 'scheduled_date': 'Ngày hẹn'}[key]
+                messagebox.showwarning('GrandStay', f'{label} phải từ {lower:%d/%m/%Y} trở đi.', parent=dialog)
+                return
+        dialog.result = values
         dialog.destroy()
 
     def cancel(event=None):
@@ -142,12 +234,12 @@ def add_tree(parent, columns, rows, height=17, row_key='id'):
     wrapper.rowconfigure(0, weight=1)
     for key, label, width in columns:
         tree.heading(key, text=label)
-        tree.column(key, width=width, minwidth=min(width, 80), stretch=False, anchor='w')
+        tree.column(key, width=width, minwidth=min(width, 80), stretch=key in ('customer','name','description','details'), anchor='w')
     for index, row in enumerate(rows):
         iid = str(row.get(row_key, index))
         status = row.get('status')
         tag = status if status in {'pending', 'confirmed', 'checked_in', 'checked_out',
-                                   'cancelled', 'expired'} else ('alt' if index % 2 else 'normal')
+                                   'cancelled', 'expired', 'no_show'} else ('alt' if index % 2 else 'normal')
         tree.insert('', 'end', iid=iid, values=[pretty(row.get(c[0], '')) for c in columns],
                     tags=(tag,))
     tree.tag_configure('alt', background='#edf4fb')
@@ -157,13 +249,14 @@ def add_tree(parent, columns, rows, height=17, row_key='id'):
     tree.tag_configure('checked_out', background='#ecf8f0')
     tree.tag_configure('cancelled', background='#f9ebed')
     tree.tag_configure('expired', background='#f3eeee')
+    tree.tag_configure('no_show', background='#f9ebed')
     return tree
 
 
 def pretty(value):
     labels = {'pending': 'Chờ xác nhận', 'confirmed': 'Đã xác nhận',
               'checked_in': 'Đang ở', 'checked_out': 'Đã trả phòng',
-              'cancelled': 'Đã hủy', 'expired': 'Hết hạn',
+              'cancelled': 'Đã hủy', 'expired': 'Hết hạn', 'no_show': 'Không đến',
               'completed': 'Đã hoàn thành',
               'percent': 'Phần trăm', 'fixed': 'Số tiền'}
     if isinstance(value, str) and value in labels:

@@ -25,6 +25,10 @@ SETTING_FIELDS = {
     'bank_name': ('Ngân hàng nhận tiền', 120),
     'bank_account': ('Số tài khoản', 80),
     'bank_holder': ('Chủ tài khoản', 120),
+    'early_checkin_fee': ('Phụ phí nhận sớm / đơn', 14),
+    'late_checkout_fee': ('Phụ phí trả muộn / đơn', 14),
+    'cancel_full_days': ('Số ngày hủy được hoàn toàn bộ', 3),
+    'cancel_partial_percent': ('Tỷ lệ hoàn khi hủy sát ngày', 3),
 }
 
 
@@ -82,6 +86,15 @@ def update_settings(db, actor_id, values):
                 time.fromisoformat(value)
             except ValueError as exc:
                 raise ValueError('Giờ nhận/trả phòng cần có dạng HH:MM.') from exc
+        if key in ('early_checkin_fee','late_checkout_fee'):
+            from hotel.services.business import money
+            amount=money(value or '0')
+            if amount>100000000: raise ValueError('Phụ phí tối đa 100 triệu đồng.')
+            value=str(amount)
+        if key in ('cancel_full_days','cancel_partial_percent'):
+            if not value: value='3' if key=='cancel_full_days' else '50'
+            if not value.isdigit() or not (1 <= int(value) <= 365 if key=='cancel_full_days' else 0 <= int(value) <= 100):
+                raise ValueError('Chính sách hủy: 1–365 ngày, tỷ lệ hoàn 0–100%.')
         if key == 'hotel_name' and not value:
             raise ValueError('Tên khách sạn không được để trống.')
         setting = db.get(SystemSetting, key)

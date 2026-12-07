@@ -11,6 +11,7 @@ from hotel.views.customer.profile import CustomerProfileMixin
 
 import tkinter as tk
 from datetime import date, timedelta
+from hotel.models.common import hotel_today
 from tkinter import ttk
 
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT,
@@ -23,8 +24,8 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
     def __init__(self, parent, controller, app):
         super().__init__(parent, bg=WHITE)
         self.c, self.app = controller, app
-        self.start = tk.StringVar(value=str(date.today() + timedelta(days=1)))
-        self.end = tk.StringVar(value=str(date.today() + timedelta(days=3)))
+        self.start = tk.StringVar(value=str(hotel_today() + timedelta(days=1)))
+        self.end = tk.StringVar(value=str(hotel_today() + timedelta(days=3)))
         self.guests = tk.StringVar(value='2')
         self._page_history = []
         self._current_page = None
@@ -52,6 +53,9 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         self.show_home()
 
     def destroy(self):
+        if getattr(self,'_reset_job',None) is not None:
+            self.after_cancel(self._reset_job)
+            self._reset_job=None
         self.canvas.unbind_all('<MouseWheel>')
         super().destroy()
 
@@ -60,31 +64,36 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
             self.canvas.yview_scroll(int(-event.delta / 120), 'units')
 
     def _make_header(self):
-        header = tk.Frame(self, bg=WHITE, height=86, highlightbackground=EDGE,
+        header = tk.Frame(self, bg=WHITE, height=72, highlightbackground=EDGE,
                           highlightthickness=1)
         header.pack(fill='x')
         header.pack_propagate(False)
-        brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=(45, 0), pady=20)
+        brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=(16, 0), pady=8)
         tk.Button(header, text='Quay lại', command=self._go_back,
                   bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
                   font=(FONT, 10, 'bold')).pack(side='left', padx=(18, 0))
         user = self.c.user
         if user and user['role'] == 'customer':
+            from hotel.views.components.notifications import open_center
+            def notices():
+                try:open_center(self,self.c)
+                except Exception as exc:error(self,exc)
+            tk.Button(header,text='Thông báo',command=notices,bg=WHITE,fg=NAVY,bd=0,cursor='hand2',font=(FONT,10,'bold')).pack(side='right',padx=5)
             solid_button(header, 'Đăng xuất', self.app.show_guest,
-                         light=True).pack(side='right', padx=(8, 45), pady=16)
-            tk.Button(header, text=f"Tài khoản: {user['name']}", command=self.show_account,
+                         light=True).pack(side='right', padx=(6, 14), pady=8)
+            tk.Button(header, text="Tài khoản của tôi", command=self.show_account,
                       bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
                       font=(FONT, 10, 'bold')).pack(side='right', padx=8)
         else:
             solid_button(header, 'Đăng nhập / Đăng ký', self.app.show_login,
-                         light=True).pack(side='right', padx=(8, 45), pady=16)
+                         light=True).pack(side='right', padx=(6, 14), pady=8)
         for label, func in reversed([
             ('Trang chủ', self.show_home), ('Phòng nghỉ', self.show_rooms),
             ('Tiện ích', self.show_services), ('Tra cứu đặt phòng', self.show_lookup),
         ]):
             tk.Button(header, text=label, bg=WHITE, fg='#536274', bd=0,
                       relief='flat', cursor='hand2', font=(FONT, 10, 'bold'),
-                      activeforeground=GOLD, command=func).pack(side='right', padx=13)
+                      activeforeground=GOLD, command=func).pack(side='right', padx=7)
 
     def _remember_page(self, page):
         if self._current_page and self._current_page != page and not self._restoring_page:
@@ -109,9 +118,17 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         for child in self.content.winfo_children():
             child.destroy()
         self.canvas.yview_moveto(0)
+        if getattr(self,'_reset_job',None) is not None:self.after_cancel(self._reset_job)
+        self._reset_job=self.after_idle(self._reset_scroll)
 
-    def _section(self, padding=38, bg=WHITE):
-        section = tk.Frame(self.content, bg=bg, padx=padding, pady=28)
+    def _reset_scroll(self):
+        self._reset_job=None
+        if self.winfo_exists():
+            self.canvas.configure(scrollregion=self.canvas.bbox('all') or (0,0,0,0))
+            self.canvas.yview_moveto(0)
+
+    def _section(self, padding=28, bg=WHITE):
+        section = tk.Frame(self.content, bg=bg, padx=padding, pady=18)
         section.pack(fill='x')
         return section
 

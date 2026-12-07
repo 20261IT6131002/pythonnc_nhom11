@@ -3,11 +3,11 @@ from datetime import date, timedelta
 from calendar import monthrange
 from decimal import Decimal
 from sqlalchemy import select, func
-from hotel.models.entities import Room, RoomType, Booking, HotelService, ServiceUsage
+from hotel.models.entities import Room, RoomType, Booking, BookingRoom, HotelService, ServiceUsage
 from hotel.services import business, finance
 from hotel.models.common import hotel_today, hotel_date_bounds
 
-REPORTS = {'room_count','occupancy','room_available','room_types_count','revenue','revenue_compare','revenue_trend','popular_rooms','top_services','top_services_quantity','arrivals','departures','pending_bookings','booking_count'}
+REPORTS = {'room_count','occupancy','room_available','room_types_count','revenue','revenue_compare','revenue_trend','popular_rooms','top_services','top_services_quantity','arrivals','departures','pending_bookings','booking_count','cancellation_rate','payment_mix'}
 
 
 def money(v):
@@ -32,7 +32,7 @@ def execute_report(db, action, args):
     if action in {'room_count','occupancy','room_available','room_types_count'}:
         rooms=db.scalars(select(Room).order_by(Room.number)).all()
         active={r.id for r in rooms if r.active}
-        occupied=set(db.scalars(select(Booking.room_id).where(Booking.status=='checked_in')).all()) & active
+        occupied=business.occupied_room_ids(db) & active
         total=len(rooms); n=len(active); used=len(occupied); free=n-used
         if action=='room_count':
             reply=f'Khách sạn hiện có {total} phòng, trong đó {n} phòng đang kinh doanh.'
@@ -52,12 +52,21 @@ def execute_report(db, action, args):
         # A same-day question asks about the upcoming night, not just empty rooms now.
         if start<today: return 'Bạn muốn kiểm tra phòng còn đặt được từ ngày nào? Tôi chỉ có thể kiểm tra lịch đặt hiện tại và tương lai.',None
         checkout=end if end>start else start+timedelta(days=1)
-        blocked=set(db.scalars(select(Booking.room_id).where(business.active_booking_clause(), Booking.checkin_date<checkout,Booking.checkout_date>start)).all())
+        blocked={rid for b in db.scalars(select(Booking).where(business.active_booking_clause(), Booking.checkin_date<checkout,Booking.checkout_date>start)).all() for rid in business.assigned_room_ids(b)}
         if start==today: blocked |= occupied
         available=[r.number for r in rooms if r.id in active-blocked]
         reply=f'Từ {start:%d/%m/%Y} đến {checkout:%d/%m/%Y}, còn {len(available)}/{n} phòng kinh doanh có thể đặt.'
         if available: reply+=' Các phòng: '+', '.join(available[:20])+('…' if len(available)>20 else '.')
         return reply,chart('Khả dụng theo lịch',['Có thể đặt','Không thể đặt'],[len(available),n-len(available)],'phòng','donut',f'{start:%d/%m} – {checkout:%d/%m}') if n else None
+    if action=='payment_mix':
+        report=finance.comprehensive_financial_report(db,start,end)
+        rows=list(report['methods'].values()); labels=[r['name'] for r in rows]; values=[r['net'] for r in rows]
+        return f'Thực thu theo phương thức thanh toán trong kỳ {period}:\n'+'\n'.join(f'• {k}: {money(v)}' for k,v in zip(labels,values)),chart('Thực thu theo phương thức',labels,values,'đ',subtitle=period)
+    if action=='cancellation_rate':
+        rows=db.scalars(select(Booking).where(Booking.created_at>=utc_start,Booking.created_at<utc_end)).all()
+        total=len(rows); cancelled=sum(b.status=='cancelled' for b in rows)
+        if not total:return f'Trong kỳ {period} chưa có đơn được tạo, nên chưa tính được tỷ lệ hủy.',None
+        return f'Trong số {total} đơn được tạo trong kỳ {period}, hiện có {cancelled} đơn đã hủy ({cancelled/total*100:.1f}%). Không tính đơn hết hạn hoặc khách không đến là đơn hủy.',chart('Tỷ lệ đơn đã hủy',['Đã hủy','Trạng thái khác'],[cancelled,total-cancelled],'đơn','donut',period)
     if action=='revenue':
         r=finance.comprehensive_financial_report(db,start,end)
         p,d,refund,net=(r[k] for k in ('payments_total','deposits_total','refunds_total','net_revenue'))
@@ -102,7 +111,7 @@ def execute_report(db, action, args):
         return reply,chart(title,names,values,unit,subtitle=period)
     if action=='popular_rooms':
         count=func.count(Booking.id)
-        rows=db.execute(select(Room.number,count).join(Booking,Booking.room_id==Room.id).where(Booking.status.in_(('confirmed','checked_in','checked_out')),Booking.checkin_date>=start,Booking.checkin_date<=end).group_by(Room.id,Room.number).order_by(count.desc(),Room.number).limit(10)).all()
+        rows=db.execute(select(Room.number,count).join(Booking, (Booking.room_id==Room.id) | Booking.room_assignments.any(BookingRoom.room_id==Room.id)).where(Booking.status.in_(('confirmed','checked_in','checked_out')),Booking.checkin_date>=start,Booking.checkin_date<=end).group_by(Room.id,Room.number).order_by(count.desc(),Room.number).limit(10)).all()
         if not rows:return f'Trong kỳ {period}, chưa có lượt đặt phòng đã xác nhận theo ngày nhận phòng.',None
         return f'Các phòng được đặt nhiều nhất trong kỳ {period} (theo ngày nhận phòng):\n'+'\n'.join(f'• Phòng {r[0]}: {r[1]} lượt' for r in rows),chart('Lượt đặt theo phòng',[f'Phòng {r[0]}' for r in rows],[r[1] for r in rows],'lượt',subtitle=period)
     if action in {'arrivals','departures','pending_bookings','booking_count'}:
@@ -114,9 +123,9 @@ def execute_report(db, action, args):
         label='hiện tại' if action=='pending_bookings' else f'trong kỳ {period}'
         reply=f'{title} {label}: {len(rows)} đơn.'
         if action!='booking_count':
-            if rows:reply+='\n'+'\n'.join(f'• {r.code} – phòng {r.room.number}' for r in rows[:10])+ (f'\nVà {len(rows)-10} đơn khác.' if len(rows)>10 else '')
+            if rows:reply+='\n'+'\n'.join(f'• {r.code} – phòng {business.assigned_room_numbers(r)}' for r in rows[:10])+ (f'\nVà {len(rows)-10} đơn khác.' if len(rows)>10 else '')
             return reply,None
-        statuses={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn'}; counts={}
+        statuses={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}; counts={}
         for r in rows:
             key=business.effective_booking_status(r); label=statuses.get(key,key); counts[label]=counts.get(label,0)+1
         return reply+ ('\n'+'\n'.join(f'• {k}: {v}' for k,v in counts.items()) if counts else ''),chart('Đơn đặt phòng theo trạng thái',counts.keys(),counts.values(),'đơn',subtitle=period) if counts else None

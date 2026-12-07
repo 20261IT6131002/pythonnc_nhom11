@@ -3,20 +3,20 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, booking_date_entry, refresh_booking_dates, error, form_dialog, success)
 
 
 class CustomerHomeMixin:
     def show_home(self):
         self._remember_page('home')
         self._clear()
-        hero = tk.Frame(self.content, bg=DEEP, height=430)
+        hero = tk.Frame(self.content, bg=DEEP, height=365)
         hero.pack(fill='x')
         hero.pack_propagate(False)
         left = tk.Frame(hero, bg=DEEP, padx=48)
         left.pack(side='left', fill='both', expand=True)
         text(left, 'GRANDSTAY HOTEL & RESORT', 10, GOLD_LIGHT, DEEP,
-             'bold').pack(anchor='w', pady=(52, 25))
+             'bold').pack(anchor='w', pady=(30, 16))
         text(left, 'Nơi mỗi kỳ nghỉ', 31, WHITE, DEEP, 'bold').pack(anchor='w')
         tk.Label(left, text='trở nên đáng nhớ.', bg=DEEP, fg=GOLD_LIGHT,
                  font=('Georgia', 31, 'italic')).pack(anchor='w', pady=(0, 19))
@@ -28,12 +28,12 @@ class CustomerHomeMixin:
                   font=(FONT, 11, 'bold'), padx=18, pady=12).pack(anchor='w', pady=(25, 16))
         text(left, '✦  Dịch vụ chu đáo      ✦  Đặt phòng nhanh chóng',
              9, '#a8c1d3', DEEP).pack(anchor='w')
-        illustration = tk.Canvas(hero, width=515, height=340, bg=DEEP,
+        illustration = tk.Canvas(hero, width=390, height=275, bg=DEEP,
                                  highlightthickness=0)
-        illustration.pack(side='right', padx=(0, 45), pady=45)
+        illustration.pack(side='right', padx=(0, 30), pady=30)
         illustration.bind('<Configure>', lambda e: hotel_art(illustration,
                           max(20, e.width), max(20, e.height)))
-        hotel_art(illustration, 515, 340)
+        hotel_art(illustration, 390, 275)
 
         search = self._section(25)
         self._search_form(search, include_type=False)
@@ -50,28 +50,26 @@ class CustomerHomeMixin:
 
     def _search_form(self, parent, include_type=True):
         card = tk.Frame(parent, bg=WHITE, highlightbackground=EDGE,
-                        highlightthickness=1, padx=20, pady=20)
+                        highlightthickness=1, padx=16, pady=14)
         card.pack(fill='x')
-        fields = [('Ngày nhận phòng', self.start, 20),
-                  ('Ngày trả phòng', self.end, 20), ('Số khách', self.guests, 9)]
-        for label, variable, width in fields:
-            cell = tk.Frame(card, bg=WHITE)
-            cell.pack(side='left', fill='x', expand=True, padx=(0, 18))
-            text(cell, label, 9, '#4b5c6d', WHITE, 'bold').pack(anchor='w', pady=(0, 8))
-            if variable in (self.start, self.end):
-                date_entry(cell, variable, width).pack(fill='x')
-            else:
-                ttk.Entry(cell, textvariable=variable, width=width).pack(fill='x', ipady=7)
+        refresh_booking_dates(self.start, self.end)
+        title = tk.Frame(card,bg=WHITE);title.pack(fill='x',pady=(0,10))
+        text(title,'Tìm phòng cho kỳ nghỉ của bạn',13,NAVY,WHITE,'bold').pack(side='left')
+        text(title,'Chọn ngày và số khách',9,MUTED,WHITE).pack(side='right')
+        grid=tk.Frame(card,bg=WHITE);grid.pack(fill='x')
+        for i,(label,variable) in enumerate([('Ngày nhận phòng',self.start),('Ngày trả phòng',self.end),('Số khách',self.guests)]):
+            cell=tk.Frame(grid,bg=WHITE);cell.grid(row=0,column=i,sticky='ew',padx=5,pady=4)
+            grid.columnconfigure(i,weight=2 if i<2 else 1)
+            text(cell,label,10,INK,WHITE,'bold').pack(anchor='w',pady=(0,5))
+            if i<2: booking_date_entry(cell,variable,self.start,self.end,12).pack(fill='x')
+            else: ttk.Spinbox(cell,textvariable=variable,from_=1,to=30,width=5).pack(fill='x',ipady=5)
         if include_type:
-            choices = ['Tất cả'] + [t['name'] for t in self.c.public_types()]
-            if self.type_name.get() not in choices:
-                self.type_name.set('Tất cả')
-            cell = tk.Frame(card, bg=WHITE)
-            cell.pack(side='left', fill='x', expand=True, padx=(0, 17))
-            text(cell, 'Loại phòng', 9, '#4b5c6d', WHITE, 'bold').pack(anchor='w', pady=(0, 8))
-            ttk.Combobox(cell, textvariable=self.type_name, state='readonly',
-                         values=choices, width=18).pack(fill='x', ipady=6)
-        solid_button(card, 'Tìm phòng trống →', self.show_rooms).pack(side='left', pady=(13, 0))
+            choices=['Tất cả']+[t['name'] for t in self.c.public_types()]
+            if self.type_name.get() not in choices:self.type_name.set('Tất cả')
+            cell=tk.Frame(grid,bg=WHITE);cell.grid(row=1,column=0,sticky='ew',padx=5,pady=4)
+            text(cell,'Loại phòng',10,INK,WHITE,'bold').pack(anchor='w',pady=(0,5))
+            ttk.Combobox(cell,textvariable=self.type_name,state='readonly',values=choices,width=12).pack(fill='x',ipady=4)
+        solid_button(grid,'Tìm phòng trống →',self.show_rooms).grid(row=1,column=2,sticky='ew',padx=5,pady=(12,0))
 
     def _home_types(self):
         section = self._section()
@@ -87,7 +85,7 @@ class CustomerHomeMixin:
         for i, item in enumerate(items):
             self._type_card(cards, item, i)
         if not items:
-            text(cards, 'Chưa có phòng mẫu; chạy scripts.seed để tạo dữ liệu.',
+            text(cards, 'Hiện khách sạn chưa có loại phòng để giới thiệu.',
                  11, MUTED).pack(anchor='w')
 
     def _type_card(self, parent, item, index):
@@ -107,7 +105,7 @@ class CustomerHomeMixin:
              9, MUTED, WHITE, wraplength=290, justify='left').pack(anchor='w')
         text(details, f"Từ {item['price']} / đêm", 12, NAVY, WHITE,
              'bold').pack(anchor='w', pady=(17, 10))
-        solid_button(details, 'Xem phòng →', self.show_rooms).pack(anchor='w')
+        solid_button(details, 'Xem phòng →', lambda name=item['name']: (self.type_name.set(name), self.show_rooms())).pack(anchor='w')
 
     def _service_features(self):
         section = self._section(bg=BACKGROUND)
@@ -127,7 +125,7 @@ class CustomerHomeMixin:
             card = tk.Frame(row, bg=WHITE, padx=23, pady=22)
             card.pack(side='left', expand=True, fill='both', padx=8)
             text(card, symbol, 24, GOLD, WHITE).pack(anchor='w')
-            text(card, title, 13, NAVY, WHITE, 'bold').pack(anchor='w', pady=(8, 7))
+            text(card, title, 13, NAVY, WHITE, 'bold').pack(anchor='w', pady=(5, 5))
             text(card, message, 9, MUTED, WHITE, wraplength=260,
                  justify='left').pack(anchor='w')
 
@@ -141,8 +139,8 @@ class CustomerHomeMixin:
              8, '#a9c0d0', '#0f273a').pack(anchor='e')
 
     def _banner(self, eyebrow, title, description):
-        banner = tk.Frame(self.content, bg='#193950', padx=48, pady=30)
+        banner = tk.Frame(self.content, bg='#193950', padx=30, pady=12)
         banner.pack(fill='x')
         text(banner, eyebrow, 9, GOLD_LIGHT, '#193950', 'bold').pack(anchor='w')
-        text(banner, title, 25, WHITE, '#193950', 'bold').pack(anchor='w', pady=(8, 7))
+        text(banner, title, 22, WHITE, '#193950', 'bold').pack(anchor='w', pady=(5, 5))
         text(banner, description, 10, '#bacbd8', '#193950').pack(anchor='w')

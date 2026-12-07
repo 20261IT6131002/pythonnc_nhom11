@@ -107,6 +107,8 @@ def test_deposit_lifecycle_and_validation(hotel, tmp_path):
     dep_id = c.record_deposit(b_id, 500000, 'bank_transfer', reference='MB-TX9999', notes='Cọc 30%')
     assert dep_id > 0
 
+    from hotel.services.notifications import deliver_one
+    while deliver_one(factory): pass
     # Kiểm tra email xác nhận cọc đã được gửi
     assert len(c.test_outbox) > 0
     last_mail = c.test_outbox[-1]
@@ -247,6 +249,8 @@ def test_refund_policy_and_execution(hotel, tmp_path):
     assert ref_pdf.is_file()
     assert ref_pdf.stat().st_size > 1000
 
+    from hotel.services.notifications import deliver_one
+    while deliver_one(factory): pass
     # Kiểm tra email thông báo hoàn tiền đã được gửi tới khách
     assert any('hoàn tiền' in m[1].lower() and m[0] == 'nam.tran@example.com' for m in c.test_outbox)
 
@@ -268,6 +272,8 @@ def test_invoice_email_sending(hotel):
     # Gửi hóa đơn qua email
     c.send_invoice_email(inv_id, recipient_email='nam.tran@example.com')
 
+    from hotel.services.notifications import deliver_one
+    while deliver_one(factory): pass
     # Kiểm tra outbox
     inv_emails = [m for m in c.test_outbox if 'Hóa đơn thanh toán' in m[1]]
     assert len(inv_emails) >= 1
@@ -372,6 +378,10 @@ def test_customer_lookup_finance_info(hotel, tmp_path):
 
     # Khách tải hóa đơn PDF của đơn này
     cust_pdf = tmp_path / f"khach_tai_hoa_don_{code}.pdf"
-    c.export_invoice(inv_id, cust_pdf)
+    with pytest.raises(PermissionError):
+        c.export_invoice(inv_id, cust_pdf)
+    with pytest.raises(PermissionError):
+        c.export_invoice(inv_id, cust_pdf, code=code, phone="0900000000")
+    c.export_invoice(inv_id, cust_pdf, code=code, phone="0912345678")
     assert cust_pdf.is_file()
     assert cust_pdf.stat().st_size > 1000

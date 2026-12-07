@@ -12,6 +12,26 @@ from hotel.services.phone import phones_match
 
 
 class BookingsControllerMixin:
+    def transfer_preview(self, booking_id, room_id, from_room_id=None):
+        from hotel.models.common import hotel_today
+        with self._session() as db:
+            self._require_staff(db)
+            b = self._must(db,Booking,booking_id)
+            source = self._must(db,Room,from_room_id or b.room_id)
+            target = self._must(db,Room,room_id)
+            if b.status != 'checked_in' or b.invoice or source.id not in business.assigned_room_ids(b):
+                raise ValueError('Không thể chuyển phòng cho đơn này.')
+            old = business.room_charge(b)
+            nights = {n.day:n.amount for n in b.nightly_charges}
+            delta = Decimal('0')
+            d=max(hotel_today(),b.checkin_date)
+            while d<b.checkout_date:
+                amount=nights.get(d,b.nightly_price)
+                diff=business.nightly_rate(db,target.room_type,d)-business.nightly_rate(db,source.room_type,d)
+                delta += max(Decimal('0'),amount+diff)-amount
+                d+=timedelta(days=1)
+            return {'old':old,'new':old+delta,'delta':delta}
+
     def transfer_room(self, booking_id, room_id, reason='Chuyển phòng', from_room_id=None):
         from hotel.services.stays import transfer_room
         with self._session() as db:
@@ -50,6 +70,40 @@ class BookingsControllerMixin:
             if not assignments:
                 return [{'id': booking.room_id, 'label': booking.room.number}]
             return [{'id': row.room_id, 'label': row.room.number} for row in assignments]
+
+    def prepare_early_checkout(self, booking_id):
+        from hotel.models.common import hotel_today
+        with self._session(read_committed=True) as db:
+            actor=self._require_staff(db)
+            b=self._must(db,Booking,booking_id)
+            if b.status!='checked_in' or b.invoice:
+                raise ValueError('Chỉ điều chỉnh trả sớm trước khi chốt hóa đơn.')
+            end=max(hotel_today(), b.checkin_date+timedelta(days=1))
+            if end<b.checkout_date:
+                business.reschedule_booking(db,b,b.checkin_date,end,actor)
+            return business.room_balance(db,b)
+
+    def booking_balance(self, booking_id):
+        with self._session() as db:
+            self._require_staff(db)
+            b = self._must(db, Booking, booking_id)
+            return business.room_balance(db,b)
+
+    def reschedule_preview(self, booking_id, checkin, checkout):
+        from hotel.models.common import hotel_today
+        with self._session() as db:
+            self._require_staff(db)
+            b=self._must(db,Booking,booking_id)
+            start,end=date.fromisoformat(checkin),date.fromisoformat(checkout)
+            if b.status=='checked_in':
+                if start!=b.checkin_date or end<hotel_today() or end<=start:raise ValueError('Ngày đổi không hợp lệ.')
+            else:business.dates_in_order(start,end)
+            if (end-start).days>366:raise ValueError('Tối đa 366 đêm.')
+            rooms=[self._must(db,Room,rid) for rid in business.assigned_room_ids(b)]
+            preserved={n.day:n.amount for n in b.nightly_charges} or {b.checkin_date+timedelta(days=i):b.nightly_price for i in range((b.checkout_date-b.checkin_date).days)}
+            new=sum((preserved.get(d,sum((business.nightly_rate(db,r.room_type,d) for r in rooms),Decimal('0'))) for d in (start+timedelta(days=i) for i in range((end-start).days))),Decimal('0'))
+            old=business.room_charge(b)
+            return {'old':old,'new':new,'delta':new-old}
 
     def reschedule(self, booking_id, checkin, checkout):
         with self._session() as db:
@@ -117,7 +171,7 @@ class BookingsControllerMixin:
                 notes=values.get('notes', ''), status='confirmed' if actor else 'pending',
                 actor_id=actor, customer_id=selected_customer,
                 promotion_code=values.get('promotion_code', ''),
-                expected_nightly_price=values.get('nightly_price'), online_payment=online_payment and not actor)
+                expected_nightly_price=values.get('nightly_price'), expected_total=values.get('total'), online_payment=online_payment and not actor)
             if online_payment and not actor and not self.user:
                 codes = getattr(self, '_guest_payment_codes', set())
                 codes.add(booking.code)
@@ -144,7 +198,9 @@ class BookingsControllerMixin:
                 'deposit': vnd(dep_total),
                 'online_payment': bool(request),
                 'online_payment_state': payment_state,
-                'room_total': vnd(request.amount) if request else None,
+                'room_total': vnd(business.room_balance(db, booking)['total']) if request else None,
+                'room_balance_due': vnd(business.room_balance(db,booking)['due']),
+                'room_excess': vnd(business.room_balance(db,booking)['excess']),
                 'has_invoice': has_inv,
                 'invoice_id': booking.invoice.id if has_inv else None,
                 'total_amount': vnd(booking.invoice.total_amount) if has_inv else None,
@@ -153,11 +209,21 @@ class BookingsControllerMixin:
             }
 
     def set_booking_status(self, booking_id, status, *, enforce_schedule=False, allow_early=False):
-        with self._session() as db:
+        with self._session(read_committed=True) as db:
             actor = self._require_staff(db)
             booking = self._must(db, Booking, booking_id)
             if enforce_schedule:
-                business.validate_stay_schedule(db, booking, status, allow_early=allow_early)
+                early_or_late=business.validate_stay_schedule(db, booking, status, allow_early=allow_early)
+                if status=='checked_in' and early_or_late:
+                    if business.local_now().date()<booking.checkin_date:
+                        raise ValueError('Nhận trước ngày đặt: cần đổi ngày nhận và xác nhận giá mới trước.')
+                    business.apply_stay_fee(db,booking,'early_checkin_fee',actor)
+                if status=='checked_out' and booking.invoice:
+                    if business.local_now().date()<booking.checkin_date:
+                        raise ValueError('Ngày trả thực tế không thể trước ngày nhận đã đặt.')
+                    from hotel.services.finance import booking_net_paid
+                    if booking_net_paid(booking)>booking.invoice.total_amount:
+                        raise ValueError('Khách đã trả thừa. Hãy xử lý hoàn tiền trước khi trả phòng.')
             business.change_booking_status(db, booking, status, actor)
 
     def calendar(self, first_day, days=7):

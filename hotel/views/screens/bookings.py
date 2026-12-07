@@ -1,14 +1,15 @@
 from __future__ import annotations
 import tkinter as tk
 from datetime import date, timedelta
+from hotel.models.common import hotel_today
 from tkinter import ttk, filedialog, messagebox
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, booking_date_entry, refresh_booking_dates, error, form_dialog, success)
 
 
 class BookingsScreenMixin:
     def _book(self, room_id=None, room_ids=None):
-        today = date.today()
+        today = hotel_today()
         room_choices = self.c.choices('rooms')
         choices = [label for _, label in room_choices]
         search = getattr(self, '_staff_booking_search', None)
@@ -63,17 +64,18 @@ class BookingsScreenMixin:
         filters = tk.Frame(self.body, bg=WHITE, padx=16, pady=14,
                            highlightbackground=EDGE, highlightthickness=1)
         filters.pack(fill='x')
-        today = date.today()
+        today = hotel_today()
         defaults = getattr(self, '_staff_booking_search',
                            (str(today + timedelta(days=1)), str(today + timedelta(days=3)), '2'))
         start, end, guests = (tk.StringVar(value=str(value)) for value in defaults)
+        refresh_booking_dates(start, end)
         for label, var, width in [('Ngày nhận (YYYY-MM-DD)', start, 16),
                                   ('Ngày trả (YYYY-MM-DD)', end, 16), ('Số khách', guests, 7)]:
             cell = tk.Frame(filters, bg=WHITE)
             cell.pack(side='left', padx=(0, 14))
             ttk.Label(cell, text=label).pack(anchor='w', pady=(0, 5))
             if var in (start, end):
-                date_entry(cell, var, width).pack()
+                booking_date_entry(cell, var, start, end, width).pack()
             else:
                 ttk.Entry(cell, textvariable=var, width=width).pack(ipady=5)
         type_choices = ['Tất cả loại phòng'] + [label for _, label in self.c.choices('types')]
@@ -114,7 +116,7 @@ class BookingsScreenMixin:
             try:
                 type_id = choice_id(room_type.get()) if room_type.get() != type_choices[0] else None
                 amenity_id = choice_id(amenity.get()) if amenity.get() != amenity_choices[0] else None
-                rooms = self.c.available(start.get().strip(), end.get().strip(), guests.get().strip(),
+                rooms = self.c.available(start.get().strip(), end.get().strip(), 1,
                     room_type_id=type_id, amenity_id=amenity_id,
                     min_price=min_price.get(), max_price=max_price.get())
                 if not rooms:
@@ -194,10 +196,13 @@ class BookingsScreenMixin:
         values = form_dialog(self, f"Đổi ngày / gia hạn đơn {row['code']}", [
             ('checkin', 'Ngày nhận mới (YYYY-MM-DD)', row['checkin']),
             ('checkout', 'Ngày trả mới (YYYY-MM-DD)', row['checkout']),
-        ])
+        ], locked_fields=('checkin',) if row['status'] == 'checked_in' else ())
         if values is not None:
+            preview=self.c.reschedule_preview(row['id'],values['checkin'],values['checkout'])
+            if not messagebox.askyesno('Xác nhận đổi ngày',f"Tiền phòng trước ưu đãi: {preview['old']:,.0f}đ → {preview['new']:,.0f}đ\nChênh lệch: {preview['delta']:+,.0f}đ\nTiếp tục?",parent=self):return
             self.c.reschedule(row['id'], values['checkin'], values['checkout'])
-            self._done('Đã cập nhật ngày đặt phòng. Giá phòng được tính lại theo biểu giá hiện hành.')
+            balance = self.c.booking_balance(row['id'])
+            self._done(f"Đã cập nhật ngày đặt phòng.\nTiền phòng sau ưu đãi: {balance['total']:,.0f}đ\nĐã thu ròng: {balance['paid']:,.0f}đ\nCòn phải thu: {balance['due']:,.0f}đ · Tiền thừa: {balance['excess']:,.0f}đ\nGiao dịch cũ được giữ nguyên.")
 
     def _transfer_booking_room(self):
         row = self._chosen()
@@ -219,11 +224,14 @@ class BookingsScreenMixin:
             ('reason', 'Lý do chuyển phòng', 'Theo yêu cầu khách'),
         ])
         if values is not None:
+            preview = self.c.transfer_preview(row['id'], choice_id(values['target']), source_id)
+            if not messagebox.askyesno('Xác nhận đổi phòng', f"Tiền phòng cũ: {preview['old']:,.0f}đ\nTiền phòng mới: {preview['new']:,.0f}đ\nChênh lệch: {preview['delta']:+,.0f}đ\nÁp dụng chênh lệch biểu giá cho các đêm còn lại. Xác nhận?", parent=self): return
             self.c.transfer_room(row['id'], choice_id(values['target']), values['reason'], source_id)
             history = self.c.stay_history(row['id'])
             detail = '\n'.join(f"{item['room']}: {item['started_at']} → {item['ended_at'] or 'đang ở'}"
                                for item in history)
-            self._done('Đã chuyển phòng. Lịch sử phòng cũ được giữ lại.\n' + detail)
+            balance=self.c.booking_balance(row['id'])
+            self._done(f"Đã chuyển phòng. Còn phải thu tiền phòng: {balance['due']:,.0f}đ · Tiền thừa: {balance['excess']:,.0f}đ\n" + detail)
 
     def _mark_no_show(self):
         row = self._chosen()
@@ -237,61 +245,8 @@ class BookingsScreenMixin:
         self._done(f"Đã đánh dấu đơn {row['code']} là khách không đến; phòng được giải phóng.")
 
     def _room_map_page(self):
-        self._push_current_page()
-        self._current_page_callback = self._room_map_page
-        for child in self.body.winfo_children():
-            child.destroy()
-        self.tree, self.rows = None, []
-        text(self.body, 'SƠ ĐỒ PHÒNG', 9, '#a68255', BACKGROUND, 'bold').pack(anchor='w')
-        text(self.body, 'Trạng thái phòng theo ngày', 23, NAVY, BACKGROUND, 'bold').pack(anchor='w', pady=(6, 14))
-        controls = tk.Frame(self.body, bg=WHITE, padx=14, pady=12)
-        controls.pack(fill='x')
-        day = tk.StringVar(value=str(date.today()))
-        ttk.Label(controls, text='Ngày xem (YYYY-MM-DD)').pack(side='left', padx=(0, 8))
-        date_entry(controls, day, 16).pack(side='left', padx=(0, 12))
-        content = tk.Frame(self.body, bg=BACKGROUND)
-        content.pack(fill='both', expand=True, pady=(12, 0))
-
-        def load():
-            for child in content.winfo_children():
-                child.destroy()
-            try:
-                rooms = self.c.room_map(day.get().strip())
-                colors = {'available': '#e8f7ed', 'reserved': '#fff4da',
-                          'occupied': '#eaf1fc', 'inactive': '#f2eeee'}
-                labels = {'available': 'TRỐNG', 'reserved': 'ĐÃ ĐẶT',
-                          'occupied': 'ĐANG Ở', 'inactive': 'NGỪNG KINH DOANH'}
-                if not rooms:
-                    text(content, 'Chưa có phòng trong hệ thống.', 11, MUTED, BACKGROUND).pack(anchor='w')
-                for index, room in enumerate(rooms):
-                    card = tk.Frame(content, bg=WHITE, highlightbackground=EDGE,
-                                    highlightthickness=1, padx=12, pady=12)
-                    card.grid(row=index // 4, column=index % 4, sticky='nsew', padx=6, pady=6)
-                    content.grid_columnconfigure(index % 4, weight=1, uniform='roommap')
-                    picture = tk.Frame(card, bg='#eaf0f5', height=115)
-                    picture.pack(fill='x', pady=(0, 8))
-                    picture.pack_propagate(False)
-                    self._room_photo(picture, room.get('image_path'), 220, 110)
-                    tk.Label(card, text=f"Phòng {room['number']} · {room['type']}",
-                             bg=WHITE, fg=NAVY, font=(FONT, 12, 'bold')).pack(anchor='w')
-                    tk.Label(card, text=f"Tầng {room['floor']} · {room['area_sqm']} m² · {room['capacity']} khách",
-                             bg=WHITE, fg=MUTED, font=(FONT, 9)).pack(anchor='w', pady=(4, 6))
-                    tk.Label(card, text=labels[room['status']], bg=colors[room['status']],
-                             fg=NAVY, font=(FONT, 9, 'bold'), padx=8, pady=5).pack(anchor='w')
-                    if room['booking_code']:
-                        tk.Label(card, text=f"{room['booking_code']} · {room['customer']}",
-                                 bg=WHITE, fg=INK, font=(FONT, 8), wraplength=230,
-                                 justify='left').pack(anchor='w', pady=(6, 0))
-            except Exception as exc:
-                error(self, exc)
-
-        ttk.Button(controls, text='Cập nhật sơ đồ', command=load,
-                   style='Accent.TButton').pack(side='left')
-        ttk.Button(controls, text='Tìm phòng trống theo ngày',
-                   command=self._available_rooms_page).pack(side='left', padx=8)
-        ttk.Button(controls, text='← Quay lại danh sách phòng',
-                   command=self._go_back).pack(side='left')
-        load()
+        from hotel.views.receptionist.room_board import room_board
+        room_board(self)
 
     def _status(self):
         row = self._chosen()
@@ -339,6 +294,7 @@ class BookingsScreenMixin:
              ('method', 'Hình thức hoàn', 'bank_transfer', ['bank_transfer', 'cash', 'card_manual']),
              ('reason', 'Lý do hoàn tiền', 'Khách hủy phòng / Trả cọc')])
         if values is not None:
+            if not messagebox.askyesno('Xác nhận hoàn tiền','Đã thực sự hoàn khoản này cho khách?',parent=self):return
             ref_id = self.c.record_refund(row['id'], values['amount'], values['method'], values['reason'])
             self._done(f"Đã hoàn {values['amount']} VND thành công cho đơn {row['code']} (Mã phiếu: REF-{ref_id}).")
 

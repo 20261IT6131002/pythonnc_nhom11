@@ -83,14 +83,11 @@ class CatalogControllerMixin:
                         'phone': x.customer.phone, 'customer_id': x.customer_id,
                         'room': ', '.join(item.room.number for item in x.room_assignments) if x.room_assignments else x.room.number,
                         'checkin': str(x.checkin_date), 'checkout': str(x.checkout_date),
-<<<<<<< Updated upstream
-=======
                         'checked_in_at': x.checked_in_at.isoformat(sep=' ', timespec='seconds') if x.checked_in_at else '',
                         'checked_out_at': x.checked_out_at.isoformat(sep=' ', timespec='seconds') if x.checked_out_at else '',
->>>>>>> Stashed changes
                         'guests': x.guests, 'status': business.effective_booking_status(x),
                         'deposit': deposit_label,
-                        'estimate': vnd(x.nightly_price * (x.checkout_date - x.checkin_date).days)
+                        'estimate': vnd(business.room_charge(x))
                     })
                 return rows
             if kind == 'services':
@@ -160,7 +157,7 @@ class CatalogControllerMixin:
             self._require_staff(db, admin=True)
             today = hotel_today()
             total = db.scalar(select(func.count()).select_from(Room).where(Room.active.is_(True))) or 0
-            occupied = db.scalar(select(func.count(func.distinct(Booking.room_id))).join(Room, Room.id == Booking.room_id).where(Room.active.is_(True), Booking.status == 'checked_in')) or 0
+            occupied = len(business.occupied_room_ids(db) & set(db.scalars(select(Room.id).where(Room.active.is_(True))).all()))
             arrivals = db.scalar(select(func.count()).select_from(Booking).where(Booking.checkin_date == today, Booking.status == 'confirmed')) or 0
             departures = db.scalar(select(func.count()).select_from(Booking).where(Booking.checkout_date <= today, Booking.status == 'checked_in')) or 0
             pending = sum(business.effective_booking_status(b) == 'pending' for b in db.scalars(select(Booking).where(Booking.status == 'pending')).all())
@@ -170,7 +167,7 @@ class CatalogControllerMixin:
             recent = db.scalars(select(Booking).order_by(Booking.id.desc()).limit(10)).all()
             return {'rooms': total, 'occupied': occupied, 'occupancy': f'{occupied / total * 100:.1f}%' if total else '—',
                     'net': vnd(report['net_revenue']), 'payment_queue': payment_queue, 'arrivals': arrivals, 'departures': departures, 'pending': pending,
-                    'recent': [{'id': b.id, 'code': b.code, 'customer': b.customer.full_name, 'room': b.room.number,
+                    'recent': [{'id': b.id, 'code': b.code, 'customer': b.customer.full_name, 'room': business.assigned_room_numbers(b),
                                 'status': business.effective_booking_status(b)} for b in recent]}
 
     def frontdesk_overview(self):
@@ -189,6 +186,6 @@ class CatalogControllerMixin:
                     'customers': repo.count(Customer), 'bookings': repo.count(Booking),
                     'staying': repo.count_bookings_with_status('checked_in'),
                     'revenue': vnd(today_total), 'recent': [
-                        (b.code, b.customer.full_name, b.room.number,
+                        (b.code, b.customer.full_name, business.assigned_room_numbers(b),
                          business.effective_booking_status(b))
                         for b in repo.bookings()[:10]]}

@@ -1,6 +1,9 @@
 from __future__ import annotations
 import tkinter as tk
 from datetime import date, timedelta
+from hotel.models.common import hotel_today
+from hotel.views.components.report_chart import ReportChart
+from hotel.services.admin_reports import chart
 from tkinter import ttk, filedialog
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
 from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
@@ -10,7 +13,7 @@ class AdminReportsMixin:
     def _reports(self):
         filters = ttk.Frame(self.body)
         filters.pack(fill='x')
-        today = date.today()
+        today = hotel_today()
         start = tk.StringVar(value=str(today.replace(day=1)))
         end = tk.StringVar(value=str(today))
         ttk.Label(filters, text='Từ ngày').pack(side='left', padx=(0, 7))
@@ -18,6 +21,11 @@ class AdminReportsMixin:
         ttk.Label(filters, text='Đến ngày').pack(side='left', padx=(0, 7))
         date_entry(filters, end, 15).pack(side='left', padx=(0, 15))
 
+        quick = ttk.Frame(self.body);quick.pack(fill='x',pady=(6,0))
+        def set_period(days):
+            end.set(today.isoformat());start.set((today.replace(day=1) if days==0 else today-timedelta(days=days-1)).isoformat());self._safe(load)
+        for label,days in [('Hôm nay',1),('7 ngày',7),('30 ngày',30),('Tháng này',0)]:
+            ttk.Button(quick,text=label,command=lambda n=days:set_period(n)).pack(side='left',padx=(0,5))
         kpi_frame = tk.Frame(self.body, bg=BACKGROUND)
         kpi_frame.pack(fill='x', pady=(16, 12))
 
@@ -28,12 +36,17 @@ class AdminReportsMixin:
         tab_rooms = ttk.Frame(notebook, padding=8)
         tab_methods = ttk.Frame(notebook, padding=8)
 
+        tab_chart=ttk.Frame(notebook,padding=8)
+        notebook.add(tab_chart,text='  Biểu đồ  ')
         notebook.add(tab_tx, text='  Tất cả giao dịch  ')
         notebook.add(tab_rooms, text='  Cơ cấu Loại phòng  ')
         notebook.add(tab_methods, text='  Phương thức thanh toán  ')
 
         def load():
+            d1,d2=date.fromisoformat(start.get()),date.fromisoformat(end.get())
+            if d1>d2 or (d2-d1).days>366:raise ValueError('Chọn khoảng báo cáo hợp lệ, tối đa 367 ngày.')
             rep = self.c.comprehensive_financial_report(start.get(), end.get())
+            self._draw_report_charts(tab_chart,rep,d1,d2)
 
             for child in kpi_frame.winfo_children():
                 child.destroy()
@@ -41,7 +54,7 @@ class AdminReportsMixin:
             cards = [
                 ('Thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
                 ('Tiền đặt cọc nhận vào', rep['deposits_total'], f"{rep['deposits_count']} GD cọc"),
-                ('Tiền đã hoàn lại (Refund)', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
+                ('Tiền đã hoàn lại', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
                 ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng thu trừ hoàn tiền'),
                 ('Công nợ còn thiếu', rep['total_due'], f"{rep['invoices_count']} HĐ trong kỳ"),
             ]
@@ -96,6 +109,13 @@ class AdminReportsMixin:
                 self.c.export_comprehensive_financial_report(start.get(), end.get(), path)
                 success(self, 'Đã xuất Báo cáo tài chính toàn diện PDF:\n' + path)
 
+        def export_excel():
+            path = filedialog.asksaveasfilename(parent=self, defaultextension='.xlsx',
+                initialfile=f'bao_cao_{start.get()}_{end.get()}.xlsx', filetypes=[('Excel','*.xlsx')])
+            if path:
+                self.c.export_financial_excel(start.get(), end.get(), path)
+                success(self, 'Đã xuất báo cáo Excel.')
+
         def export_basic():
             path = filedialog.asksaveasfilename(
                 parent=self, defaultextension='.pdf',
@@ -106,7 +126,44 @@ class AdminReportsMixin:
                 success(self, 'Đã xuất báo cáo doanh thu cơ bản:\n' + path)
 
         self._button(filters, 'Xem báo cáo', load, True)
-        self._button(filters, 'Xuất PDF Báo cáo toàn diện', export_comprehensive)
-        self._button(filters, 'Xuất PDF Giao dịch', export_basic)
-
+        export=ttk.Menubutton(quick,text='Xuất báo cáo ▾');export.pack(side='right')
+        menu=tk.Menu(export,tearoff=False)
+        for label,callback in [('PDF tổng hợp',export_comprehensive),('PDF giao dịch',export_basic),('Excel',export_excel)]:
+            menu.add_command(label=label,command=lambda cb=callback:self._safe(cb))
+        export.configure(menu=menu)
         load()
+
+    def _draw_report_charts(self,parent,rep,start,end):
+        for child in parent.winfo_children():child.destroy()
+        data=rep['chart_data'];period=f'{start:%d/%m/%Y} – {end:%d/%m/%Y}'
+        options=['Dòng tiền trong kỳ','Xu hướng thực thu','Theo phương thức thanh toán']
+        selected=tk.StringVar(value=options[0]);bar=ttk.Frame(parent);bar.pack(fill='x')
+        ttk.Combobox(bar,textvariable=selected,values=options,state='readonly',width=32).pack(side='left')
+        ttk.Label(bar,text=period).pack(side='right')
+        holder=ttk.Frame(parent);holder.pack(fill='both',expand=True,pady=6)
+        def draw(*_):
+            for child in holder.winfo_children():child.destroy()
+            if selected.get()==options[0]:
+                d=chart('Dòng tiền trong kỳ',['Thanh toán','Đặt cọc','Hoàn tiền','Thực thu thuần'],[data['payments'],data['deposits'],-data['refunds'] if data['refunds'] else 0,data['net']],'đ',subtitle='Thu trừ hoàn tiền; không phải doanh thu kế toán')
+            elif selected.get()==options[1]:
+                labels,values=period_series(data['daily_net'],start,end)
+                d=chart('Thực thu theo thời gian',labels,values,'đ','line',subtitle=period)
+            else:
+                d=chart('Thực thu theo phương thức',[v[0] for v in data['methods']],[v[1] for v in data['methods']],'đ',subtitle=period)
+            ReportChart(holder,d).pack(fill='x')
+            if not any(d['values']):ttk.Label(holder,text='Chưa có giá trị phát sinh trong kỳ đã chọn.').pack(anchor='w',pady=6)
+        selected.trace_add('write',draw);draw()
+
+
+def period_series(daily,start,end):
+    """Day buckets for short ranges, seven-day buckets for longer ranges, month for >90 days."""
+    count=(end-start).days+1; labels=[];values=[];day=start
+    while day<=end:
+        if count>90:
+            next_month=(day.replace(day=28)+timedelta(days=4)).replace(day=1)
+            last=min(end,next_month-timedelta(days=1))
+        else:last=min(end,day+timedelta(days=6 if count>31 else 0))
+        labels.append(day.strftime('%d/%m') if last==day else f'{day:%d/%m}–{last:%d/%m}')
+        values.append(sum(daily.get((day+timedelta(days=i)).isoformat(),0) for i in range((last-day).days+1)))
+        day=last+timedelta(days=1)
+    return labels,values

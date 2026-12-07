@@ -20,6 +20,7 @@ from hotel.views.components.theme import (
 )
 from hotel.views.components.widget_helpers import add_tree, error, success
 from hotel.views.components.sidebar import build_sidebar
+from hotel.views.components.notifications import open_center
 from hotel.views.pages import PAGE_DESCRIPTIONS, TABLE_COLUMNS, TAB_NAMES
 
 
@@ -44,7 +45,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
                           highlightbackground=EDGE)
         header.pack(fill='x')
         header.pack_propagate(False)
-        text(header, 'Hệ thống quản lý khách sạn', 12, NAVY, WHITE,
+        text(header, 'Quản trị khách sạn' if self.admin else 'Quầy lễ tân', 12, NAVY, WHITE,
              'bold').pack(side='left', padx=32)
         tk.Button(header, text='← Quay lại', command=self._go_back,
                   bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
@@ -55,8 +56,9 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         tk.Button(header, text='Tài khoản của tôi', command=app.account_menu,
                   bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
                   font=(FONT, 10, 'bold')).pack(side='right', padx=(0, 16))
+        tk.Button(header, text='Thông báo', command=lambda: self._safe(lambda: open_center(self,self.c)), bg=WHITE, fg=NAVY, bd=0, cursor='hand2', font=(FONT,10,'bold')).pack(side='right',padx=(0,8))
         user = controller.user
-        text(header, f"{user['name']}  ({user['role']})", 10, INK, WHITE,
+        text(header, f"{user['name']}  ·  {'Quản trị' if self.admin else 'Lễ tân'}", 10, INK, WHITE,
              'bold').pack(side='right', padx=16)
         self.body = ttk.Frame(main, padding=(20, 16), style='Page.TFrame')
         self.body.pack(fill='both', expand=True)
@@ -65,15 +67,12 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.render('dashboard')
 
     def _on_nav(self, tab):
-<<<<<<< Updated upstream
         if self.admin:
             self._admin_booking_advanced = False
         if not self.admin:
             self._desk_advanced = False
-=======
         if tab != self.current_tab:
             self._push_current_page()
->>>>>>> Stashed changes
         self.current_tab = tab
         self.render(tab)
 
@@ -97,12 +96,9 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         if tab not in self.tabs:
             raise PermissionError('Trang không thuộc quyền truy cập.')
         self.current_tab = tab
-<<<<<<< Updated upstream
         if self.admin and hasattr(self, '_admin_nav_sync'):
             self._admin_nav_sync(tab)
-=======
         self._current_page_callback = lambda tab=tab: self.render(tab)
->>>>>>> Stashed changes
         for key, button in self.nav_buttons.items():
             button.configure(bg=SIDEBAR_HOVER if key == tab else SIDEBAR,
                              fg=WHITE if key == tab else '#c3d4e2')
@@ -282,7 +278,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(bar, 'Xuất phiếu hoàn PDF', self._refund_pdf)
             self._button(bar, 'Gửi email hoàn tiền', self._refund_email)
         self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows)
-        if not self.admin and tab == 'invoices':
+        if tab == 'invoices':
             iid = str(getattr(self,'_desk_invoice_id',''))
             if iid and self.tree.exists(iid):
                 self.tree.selection_set(iid); self.tree.see(iid)

@@ -11,7 +11,17 @@ class ReportChart(tk.Canvas):
         h=240 if data['kind'] in ('donut','line') else max(160,90+34*n)
         super().__init__(parent,width=width,height=h,bg='white',highlightthickness=1,highlightbackground='#dce4ec')
         self.bind('<Configure>',self.draw)
-        self.after_idle(self.draw)
+        self._draw_job=self.after_idle(self._initial_draw)
+
+    def _initial_draw(self):
+        self._draw_job=None
+        self.draw()
+
+    def destroy(self):
+        if self._draw_job is not None:
+            self.after_cancel(self._draw_job)
+            self._draw_job=None
+        super().destroy()
 
     def draw(self,event=None):
         self.delete('all'); w=max(300,self.winfo_width());h=int(self.cget('height'));d=self.data

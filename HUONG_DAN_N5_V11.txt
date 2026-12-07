@@ -1,0 +1,23 @@
+GRANDSTAY N5 V11 – UNIFIED SMART ASSISTANT
+
+Cơ sở: pythonnc_nhom11(2).rar (sau Phase 4).
+Bản PATCH chỉ thay thế 3 file N5 và thêm 1 file test; không chứa .env, .git, .venv, dữ liệu, API key hoặc migration.
+
+Cập nhật: tắt ứng dụng; sao lưu 3 file N5 hoặc commit thay đổi hiện tại; giải nén PATCH vào E:\GrandStay_Nhom11_N5_V11_PATCH.
+CMD:
+  xcopy "E:\GrandStay_Nhom11_N5_V11_PATCH\*" "E:\pythonnc_nhom11\" /E /I /Y
+  cd /d E:\pythonnc_nhom11
+  .venv\Scripts\python.exe main.py
+
+Thay đổi:
+- Ưu tiên ngữ cảnh đặt phòng đang hoạt động, phân biệt câu trả lời ngày nhận/trả với báo cáo vận hành.
+- Chọn phòng trực tiếp sau tìm kiếm, hỗ trợ chọn nhiều số phòng, thay đổi số khách/số phòng không giữ lựa chọn cũ sai sức chứa.
+- Giữ xác nhận khi cảm ơn, hỏi giờ nhận/trả hoặc tra cứu; hủy khi đổi yêu cầu, hủy chủ động hoặc hết hạn 15 phút.
+- Giữ mã đặt phòng và nút thanh toán khi chat thêm; phản hồi lỗi nghiệp vụ cụ thể, lỗi kỹ thuật ghi log trên console.
+- Giữ form xác nhận, giá từ database, thanh toán/đối soát và báo cáo đã có. Không tích hợp cổng ngân hàng mới; không tự xác nhận thanh toán.
+- Test trên SQLite cô lập; chưa kiểm chứng MySQL và Gemini thật.
+
+Kiểm thử nhanh trên máy phát triển:
+  .venv\Scripts\python.exe -m pytest -q tests/test_n5_unified_v11.py tests/test_n5_natural_booking.py tests/test_n5_online_payment.py
+
+Nếu máy có sửa 3 file N5 sau thời điểm gửi RAR, hãy so sánh thay đổi trước khi ghi đè.

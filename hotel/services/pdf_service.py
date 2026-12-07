@@ -54,7 +54,7 @@ def invoice_pdf(invoice, customer_snapshot=None):
         ('Mã đặt phòng', b.code),
         ('Phòng', b.room.number),
         ('Ngày nhận / trả', f'{b.checkin_date:%d/%m/%Y} - {b.checkout_date:%d/%m/%Y}'),
-        ('Tiền phòng', f'{invoice.room_amount:,.0f} VND')
+        ('Tiền phòng và phụ phí lưu trú', f'{invoice.room_amount:,.0f} VND')
     ]
     for u in b.usages:
         rows.append((f'{u.service.name} x {u.quantity}', f'{u.unit_price * u.quantity:,.0f} VND'))

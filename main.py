@@ -30,8 +30,17 @@ def main() -> None:
         root.destroy()
         raise SystemExit(1) from exc
 
-    app = GrandStayApp(DesktopController())
-    app.mainloop()
+    import threading
+    from hotel.services.notifications import run_worker
+    controller = DesktopController()
+    stop = threading.Event()
+    worker = threading.Thread(target=run_worker, args=(SessionLocal, stop), daemon=True)
+    app = GrandStayApp(controller)
+    worker.start()
+    try:
+        app.mainloop()
+    finally:
+        stop.set()
 
 
 if __name__ == '__main__':

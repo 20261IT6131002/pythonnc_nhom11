@@ -7,16 +7,13 @@ run on a worker thread and all Tk calls stay on the Tk event-loop thread.
 from __future__ import annotations
 
 import queue
+import logging
 import re
 import threading
 from datetime import date, timedelta
 import tkinter as tk
-<<<<<<< Updated upstream
 from tkinter import ttk, simpledialog, filedialog, messagebox
 from hotel.views.components.report_chart import ReportChart
-=======
-from tkinter import ttk, filedialog
->>>>>>> Stashed changes
 
 
 NAVY = '#18354e'
@@ -152,7 +149,7 @@ class ChatPanel(tk.Frame):
         self.output.insert('end', ('Bạn' if sender == 'person' else 'GrandStay') + '\n', sender)
         raw = str(message).strip()
         if sender == 'bot':
-            if self.role in ('admin','receptionist'):
+            if self.role in ('guest','customer','admin','receptionist'):
                 raw = re.sub(r'(?i)\b(?:MySQL|SQLAlchemy|SQL|Gemini|API)\b', 'hệ thống', raw)
             raw = re.sub(r'(?m)^\s*\*\s+', '• ', raw)
             raw = re.sub(r'(?m)^#{1,6}\s+', '', raw)
@@ -193,8 +190,11 @@ class ChatPanel(tk.Frame):
             try:
                 result = method(*args)
                 self._results.put((True, result))
-            except Exception as exc:
+            except (ValueError, PermissionError) as exc:
                 self._results.put((False, str(exc)))
+            except Exception:
+                logging.getLogger(__name__).exception('GrandStay chat worker failed')
+                self._results.put((False, 'Hệ thống chưa thể xử lý yêu cầu. Hãy kiểm tra kết nối hoặc thử lại.'))
         threading.Thread(target=worker, daemon=True).start()
 
     def send(self):
@@ -221,15 +221,16 @@ class ChatPanel(tk.Frame):
                     self.session_id = result.get('session_id', self.session_id)
                     self._append('bot', result.get('reply', ''), result.get('chart'))
                     self.pending = result.get('confirmation')
-                    self.booking_code = result.get('booking_code')
-                    self.payment_pending = bool(result.get('open_payment'))
+                    if 'booking_code' in result and result.get('booking_code'):
+                        self.booking_code = result['booking_code']
+                        self.payment_pending = bool(result.get('open_payment'))
                     if result.get('login_required') and self.role == 'guest':
                         self.pending = {'login_required': True, 'label': 'Đăng nhập / Đăng ký'}
                     self._show_confirmation()
-                    if self.payment_pending and self.booking_code:
+                    if result.get('open_payment') and self.booking_code:
                         self._open_payment()
                 else:
-                    self._append('bot', 'Tôi chưa thể lấy được thông tin lúc này. Bạn thử lại nhé.' if self.role in ('admin','receptionist') else 'Không thể thực hiện yêu cầu: ' + result)
+                    self._append('bot', result)
                 self.entry.focus_set()
         except queue.Empty:
             pass

@@ -121,7 +121,7 @@ class V6Regressions(unittest.TestCase):
     def test_role_scoped_pdf(self):
         code=CONTROLLER.read_text(encoding='utf-8')
         self.assertIn("if role != 'admin':",code)
-        self.assertIn('pdf_service.report_pdf',code)
+        self.assertIn('pdf_service.comprehensive_report_pdf',code)
 
 if __name__=='__main__':
     unittest.main()

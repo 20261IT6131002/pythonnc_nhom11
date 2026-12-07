@@ -3,15 +3,13 @@ from hotel.models.common import utc_now
 from hotel.models.users import User
 from hotel.models.rooms import RoomType, Room, Amenity, RoomImage, RoomRate
 from hotel.models.customers import Customer
-from hotel.models.bookings import Booking, BookingRoom
+from hotel.models.bookings import Booking, BookingRoom, BookingNight, BookingFee, BookingCancellation
 from hotel.models.services import HotelService, ServiceUsage
 from hotel.models.billing import Invoice, Payment, BookingDeposit, Refund
 from hotel.models.audit import AuditLog
 from hotel.models.n1_core import Role, UserRole, Employee, SystemSetting, EmailOtp, CustomerLinkRequest
 from hotel.models.customer_services import (BookingGuest, BookingPromotion, CustomerProfile,
                                            InvoiceCustomerSnapshot, Promotion, ServiceDetails, ServiceOrder)
-<<<<<<< Updated upstream
 from hotel.models.billing import BookingPaymentRequest
-=======
 from hotel.models.stays import Stay, StayRoom
->>>>>>> Stashed changes
+from hotel.models.notifications import Notification, NotificationRead, EmailQueue

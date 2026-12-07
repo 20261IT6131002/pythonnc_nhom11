@@ -127,35 +127,45 @@ def execute(db, role, user_id, action, args, context):
         start, end = _dates(args, context)
         old = context.get('quote') or context.get('search') or {}
         guests = _count(args.get('guests') or old.get('guests'))
-        available = business.find_rooms(db, start, end, guests=guests)
+        multi = args.get('room_numbers') or []
+        room_count = int(args.get('room_count') or len(multi) or 1)
+        available = business.find_rooms(db, start, end, guests=1 if room_count > 1 else guests)
         if action == 'room_search':
             filter_type = str(args.get('room_type') or '').lower().strip()
             if filter_type:
                 available = [r for r in available if filter_type in r.room_type.name.lower()]
-            if not available:
-                return f'Không còn phòng phù hợp từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}.', {}, None
+            if not 1 <= room_count <= guests:
+                raise ValueError('Số phòng phải từ 1 đến số khách lưu trú.')
+            capacities = sorted((r.room_type.capacity for r in available), reverse=True)
+            if len(capacities) < room_count or sum(capacities[:room_count]) < guests:
+                return (f'Không đủ {room_count} phòng cho {guests} khách từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}. Bạn có thể đổi ngày hoặc số phòng.', {}, None)
             lines = []
             for room in available[:12]:
                 nights = (end-start).days
                 lines.append(f'• Phòng {room.number} ({room.room_type.name}, {room.room_type.capacity} khách): '
-                             f'{_vnd(room.room_type.nightly_price)}/đêm; {nights} đêm ~ '
-                             f'{_vnd(room.room_type.nightly_price*nights)}.')
+                             f'{_vnd(business.booking_total_price(db, room.room_type, start, end)/nights)}/đêm (trung bình); {nights} đêm: '
+                             f'{_vnd(business.booking_total_price(db, room.room_type, start, end))}.')
             return (f'Phòng còn trống từ {start:%d/%m/%Y} đến {end:%d/%m/%Y} cho {guests} khách:\n'
-                    + '\n'.join(lines) + '\nBạn muốn xem báo giá hoặc đặt phòng số mấy?'), {
-                        'search': {'checkin': start.isoformat(), 'checkout': end.isoformat(), 'guests': guests}
+                    + '\n'.join(lines) + ('\nHãy chọn các số phòng, ví dụ: phòng 201 và 202. Cần đủ tổng sức chứa.' if room_count > 1 else '\nBạn muốn xem báo giá hoặc đặt phòng số mấy?')), {
+                        'search': {'checkin': start.isoformat(), 'checkout': end.isoformat(), 'guests': guests, 'room_count': room_count}
                     }, None
-        room = _room(db, args.get('room_id') or old.get('room_number') or old.get('room_id'))
-        if not any(r.id == room.id for r in available):
-            raise ValueError('Phòng không còn trống hoặc không đủ sức chứa trong khoảng ngày đã chọn.')
+        rooms = [_room(db, x) for x in multi] if multi else [_room(db, args.get('room_id') or old.get('room_number') or old.get('room_id'))]
+        room = rooms[0]
+        if len({r.id for r in rooms}) != len(rooms) or not len(rooms) <= guests <= sum(r.room_type.capacity for r in rooms) or any(r.id not in {a.id for a in available} for r in rooms):
+            raise ValueError('Các phòng không còn trống hoặc không đủ sức chứa trong khoảng ngày đã chọn.')
+        if room_count > len(rooms): raise ValueError('Bạn cần chọn đủ số phòng đã yêu cầu.')
         nights = (end-start).days
-        total = room.room_type.nightly_price * nights
+        total = sum((business.booking_total_price(db, r.room_type, start, end) for r in rooms), Decimal('0'))
+        average = (total / nights).quantize(Decimal("0.01"))
         quote = {'room_id': room.id, 'room_number': room.number, 'checkin': start.isoformat(),
                  'checkout': end.isoformat(), 'guests': guests,
-                 'room_type': room.room_type.name, 'nightly_price': str(room.room_type.nightly_price),
+                 'room_type': room.room_type.name, 'nightly_price': str(average),
                  'total': str(total)}
-        summary = (f'Phòng {room.number} ({room.room_type.name}), {guests} khách, '
+        if len(rooms)>1:
+            quote.update(room_ids=[r.id for r in rooms], room_numbers=[r.number for r in rooms], room_number=', '.join(r.number for r in rooms), room_type=f'{len(rooms)} phòng', room_count=len(rooms))
+        summary = (f"Phòng {quote['room_number']} ({quote['room_type']}), {guests} khách, "
                    f'{start:%d/%m/%Y} → {end:%d/%m/%Y} ({nights} đêm). '
-                   f'Giá tham khảo: {_vnd(total)} ({_vnd(room.room_type.nightly_price)}/đêm). '
+                   f'Giá tham khảo: {_vnd(total)} ({_vnd(average)}/đêm trung bình). '
                    'Chưa bao gồm phụ phí/dịch vụ nếu phát sinh.')
         if action == 'booking_quote':
             return summary + '\nNếu muốn đặt phòng, hãy nói "Đặt phòng này".', {'quote': quote}, None
@@ -196,7 +206,7 @@ def execute(db, role, user_id, action, args, context):
         booking = _booking_by_code(db, args.get('code'))
         if action == 'booking_lookup' and (not user_id or booking.customer.user_id != user_id):
             raise PermissionError('Chỉ được tra cứu đặt phòng liên kết với tài khoản của chính bạn.')
-        details = (f'Mã {booking.code}: phòng {booking.room.number}; '
+        details = (f'Mã {booking.code}: phòng {business.assigned_room_numbers(booking)}; '
                    f'{booking.checkin_date:%d/%m/%Y} → {booking.checkout_date:%d/%m/%Y}; '
                    f'{booking.guests} khách; trạng thái {_status(booking)}.')
         if role in ('admin','receptionist'):
@@ -359,7 +369,7 @@ def wants_to_book(text):
         return False
     if any(x in q for x in ('tim phong', 'phong trong', 'gia phong', 'bao gia', 'loai phong', 'xem phong')) and not any(x in q for x in ('dat phong', 'chot phong', 'cho toi phong', 'lay phong')):
         return False
-    return bool(re.search(r'\b(?:dat|chot|thue)\s+(?:mot\s+)?phong\b|\b(?:cho toi|lay|chon)\s+phong\s*(?:so\s*)?\d+|\bdat phong nay\b', q))
+    return bool(re.search(r'\b(?:dat|chot|thue)\s+(?:(?:\d{1,2}|mot|hai|ba|bon|nam|sau)\s+)?phong\b|\b(?:cho toi|lay|chon)\s+phong\s*(?:so\s*)?\d+|\bdat phong nay\b', q))
 
 
 def booking_fields(text, base=None, *, today=None):
@@ -371,7 +381,9 @@ def booking_fields(text, base=None, *, today=None):
     """
     data = dict(base or {})
     q = _booking_plain(text)
-    today = today or date.today()
+    if today is None:
+        from hotel.models.common import hotel_today
+        today = hotel_today()
     words = {'mot': 1, 'hai': 2, 'ba': 3, 'bon': 4, 'tu': 4, 'nam': 5,
              'sau': 6, 'bay': 7, 'tam': 8, 'chin': 9, 'muoi': 10}
     num = r'(?:\d{1,2}|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)'
@@ -468,11 +480,30 @@ def booking_fields(text, base=None, *, today=None):
     guests = re.search(r'\b(' + num + r')\s*(?:nguoi|khach)\b', q)
     if guests:
         data['guests'] = number(guests[1])
+    previous_count = int(data.get('room_count') or 1)
     room = re.search(r'\bphong\s*(?:so\s*)?(\d{2,5})\b', q)
-    if not room and re.fullmatch(r'\s*(?:(?:chon|lay)\s+)?\d{2,5}\s*', q) and data.get('checkin') and data.get('checkout') and data.get('guests'):
+    if not room and re.fullmatch(r'\s*(?:(?:toi |minh )?(?:chon|lay|dat)\s+)?\d{2,5}(?:\s+(?:nhe|a|di|do))?\s*[.!?]?\s*', q) and data.get('checkin') and data.get('checkout') and data.get('guests'):
         room = re.search(r'(\d{2,5})', q)
-    if room:
+    group = re.search(r'\bphong\s*(?:so\s*)?(\d{2,5}(?:\s*(?:,|va|;|/|phong)\s*(?:phong\s*)?\d{2,5})+)\b', q)
+    if not group and data.get('checkin') and data.get('checkout') and data.get('guests'):
+        group = re.fullmatch(r'\s*(?:(?:chon|lay|dat)\s+)?(\d{2,5}(?:\s*(?:,|va|;)\s*\d{2,5})+)(?:\s+(?:nhe|a|di))?[.!?]?\s*', q)
+    if group:
+        data['room_numbers'] = list(dict.fromkeys(re.findall(r'\d{2,5}', group[1])))
+        data['room_number'] = data['room_numbers'][0]
+    elif room:
         data['room_number'] = room[1]
+        data.pop('room_numbers', None)
+    requested = re.search(r'\b(' + num + r')\s+phong\b', q)
+    if requested:
+        data['room_count'] = number(requested[1])
+        if data['room_count'] != previous_count and not room and not group:
+            for key in ('room_number','room_numbers','room_id','room_ids','room_type','total','nightly_price'):
+                data.pop(key, None)
+    elif group: data['room_count'] = len(data['room_numbers'])
+    elif room and not data.get('room_count'): data['room_count'] = 1
+    if guests and not room and not group and base and data.get('guests') != base.get('guests'):
+        for key in ('room_number','room_numbers','room_id','room_ids','room_type','total','nightly_price'):
+            data.pop(key, None)
     return data
 
 
@@ -511,20 +542,20 @@ def booking_dialogue(db, role, user_id, message, context):
     try:
         if not slots.get('room_number'):
             reply, results, _ = execute(db, role, user_id, 'room_search',
-                {'checkin': slots['checkin'], 'checkout': slots['checkout'], 'guests': slots['guests']}, context)
+                {'checkin': slots['checkin'], 'checkout': slots['checkout'], 'guests': slots['guests'], 'room_count': slots.get('room_count', 1)}, context)
             changes.update(results)
             return (reply, changes, None)
         reply, results, request = execute(db, role, user_id, 'booking_prepare',
             {'checkin': slots['checkin'], 'checkout': slots['checkout'],
-             'guests': slots['guests'], 'room_id': slots['room_number']}, context)
+             'guests': slots['guests'], 'room_id': slots['room_number'], 'room_numbers':slots.get('room_numbers'), 'room_count':slots.get('room_count',1)}, context)
         changes.update(results)
         # One booking intent has one explicit confirmation; no recurring draft.
         changes['booking_flow'] = slots
         return reply, changes, request
     except ValueError as exc:
-        if 'ngày' in str(exc).lower() or 'Ngày' in str(exc):
-            return (str(exc) + ' Hãy cung cấp ngày nhận/trả hợp lệ.', changes, None)
-        slots.pop('room_number', None)
+        # Availability/capacity errors must not discard valid dates.
+        for key in ('room_number','room_numbers','room_id','room_ids'):
+            slots.pop(key, None)
         return (str(exc) + ' Bạn có thể chọn phòng khác.', changes, None)
 
 
@@ -606,15 +637,16 @@ def staff_booking_dialogue(db, role, user_id, message, context):
         return 'Đơn tại quầy này có bao nhiêu khách?', changes, None
     if not slots.get('room_number'):
         msg, details, _ = execute(db, role, user_id, 'room_search',
-            {'checkin':slots['checkin'], 'checkout':slots['checkout'], 'guests':slots['guests']}, context)
+            {'checkin':slots['checkin'], 'checkout':slots['checkout'], 'guests':slots['guests'], 'room_count':slots.get('room_count',1)}, context)
         changes.update(details)
-        return msg + '\nLễ tân chọn phòng số mấy?', changes, None
+        return msg if 'phòng số' in msg or 'Hãy chọn' in msg or 'Không đủ' in msg else msg + '\nBạn chọn phòng số mấy?', changes, None
     try:
         msg, results, request = execute(db, role, user_id, 'booking_prepare',
             {'checkin':slots['checkin'], 'checkout':slots['checkout'], 'guests':slots['guests'],
-             'room_id':slots['room_number'], 'name':slots.get('name',''), 'phone':slots.get('phone','')}, context)
+             'room_id':slots['room_number'], 'room_numbers':slots.get('room_numbers'), 'room_count':slots.get('room_count',1), 'name':slots.get('name',''), 'phone':slots.get('phone','')}, context)
         changes.update(results)
         return msg, changes, request
     except (ValueError, PermissionError) as exc:
-        slots.pop('room_number', None)
+        for key in ('room_number','room_numbers','room_id','room_ids'):
+            slots.pop(key, None)
         return str(exc) + ' Vui lòng chọn phòng khác.', changes, None

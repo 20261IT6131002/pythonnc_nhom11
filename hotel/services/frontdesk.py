@@ -20,19 +20,19 @@ def snapshot(db):
     occupied=set()
     for b in bookings:
         status=business.effective_booking_status(b)
-        row={'id':b.id,'code':b.code,'customer':b.customer.full_name,'room':b.room.number,'checkin':str(b.checkin_date),'checkout':str(b.checkout_date),'status':status}
+        row={'id':b.id,'code':b.code,'customer':b.customer.full_name,'room':business.assigned_room_numbers(b),'checkin':str(b.checkin_date),'checkout':str(b.checkout_date),'status':status}
         if status=='confirmed' and b.checkin_date<=today: groups['arrivals'].append(row)
         if status=='checked_in':
-            occupied.add(b.room_id); groups['staying'].append(row)
+            occupied.update(business.assigned_room_ids(b)); groups['staying'].append(row)
             if b.checkout_date<=today: groups['departures'].append(row)
         if status=='pending':groups['pending'].append(row)
     payments=[]
     for b,p in db.execute(select(Booking,BookingPaymentRequest).join(BookingPaymentRequest,Booking.id==BookingPaymentRequest.booking_id).where(BookingPaymentRequest.status=='submitted')).all():
         state=booking_payment.state(b,p)
-        if state in ('submitted','expired'):payments.append({'code':b.code,'room':b.room.number,'state':state})
+        if state in ('submitted','expired'):payments.append({'code':b.code,'room':business.assigned_room_numbers(b),'state':state})
     services=[]
     for o,b in db.execute(select(ServiceOrder,Booking).join(Booking,Booking.id==ServiceOrder.booking_id).where(ServiceOrder.status=='pending')).all():
-        services.append({'code':b.code,'room':b.room.number,'service':o.service_name,'quantity':o.quantity})
+        services.append({'code':b.code,'room':business.assigned_room_numbers(b),'service':o.service_name,'quantity':o.quantity})
     return {**groups,'payments':payments,'services':services,'rooms':len(active),'occupied':len(active & occupied)}
 
 def front_plan(message, previous=None, today=None):
@@ -58,7 +58,7 @@ def front_plan(message, previous=None, today=None):
     if any(x in q for x in ('tim phong','bao gia','gia phong','cho toi phong','muon phong')) or re.search(r'\d+\s*(?:nguoi|khach|dem)\b',q):return None
     p=admin_report_plan(message,today,previous if previous.get('action') in SHARED else None)
     if p and p['action'] in SHARED | {'reply'}:return p
-    if p and p['action'] in ('revenue','revenue_compare','revenue_trend','popular_rooms','top_services','top_services_quantity'):
+    if p and p['action'] in ('revenue','revenue_compare','revenue_trend','popular_rooms','top_services','top_services_quantity','cancellation_rate','payment_mix'):
         return {'action':'reply','args':{},'reply':'Báo cáo tổng hợp kinh doanh thuộc phần quản trị. Tôi có thể giúp bạn xem các hóa đơn còn phải thu, thanh toán chờ đối soát hoặc công việc hôm nay.'}
     return None
 
@@ -68,16 +68,21 @@ def execute_front(db,action,args):
     if action=='desk_booking':
         b=db.scalar(select(Booking).where(Booking.code==args.get('code','')))
         if not b:return 'Không tìm thấy đơn đặt phòng này. Bạn kiểm tra lại mã nhé.',None
-        statuses={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang lưu trú','checked_out':'Đã trả phòng','cancelled':'Đã hủy','expired':'Hết hạn'}
+        statuses={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang lưu trú','checked_out':'Đã trả phòng','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn, chờ hoàn','late_refunded':'Đã hoàn tiền đến muộn','expired':'Hết hạn','no_show':'Không đến'}
         state=business.effective_booking_status(b)
-        reply=f'Đơn {b.code} – phòng {b.room.number}.\nKhách: {b.customer.full_name} ({b.guests} người).\nNhận phòng: {b.checkin_date:%d/%m/%Y}; trả phòng: {b.checkout_date:%d/%m/%Y}.\nTrạng thái: {statuses.get(state,state)}.'
+        reply=f'Đơn {b.code} – phòng {business.assigned_room_numbers(b)}.\nKhách: {b.customer.full_name} ({b.guests} người).\nNhận phòng: {b.checkin_date:%d/%m/%Y}; trả phòng: {b.checkout_date:%d/%m/%Y}.\nTrạng thái: {statuses.get(state,state)}.'
         request=db.get(BookingPaymentRequest,b.id)
         if request:
-            ps=booking_payment.state(b,request); labels={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh','rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy'}
+            ps=booking_payment.state(b,request); labels={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh','rejected':'Chưa xác minh','expired':'Hết hạn','no_show':'Không đến','cancelled':'Đã hủy'}
             reply+=f'\nThanh toán tiền phòng online: {labels.get(ps,ps)}.'
         if b.invoice:
             due=business.invoice_due(b.invoice);reply+=f'\nTổng hóa đơn: {money(b.invoice.total_amount)}. '+(f'Còn phải thu {money(due)}.' if due>0 else 'Đã thanh toán đủ hóa đơn.')
-        else:reply+='\nChưa chốt hóa đơn cuối cùng.'
+        else:
+            balance=business.room_balance(db,b)
+            reply+=f"\nTiền phòng và phụ phí đã ghi nhận: {money(balance['total'])}; đã thu ròng {money(balance['paid'])}."
+            if balance['due']:reply+=f" Còn phải thu {money(balance['due'])}."
+            if balance['excess']:reply+=f" Tiền thừa {money(balance['excess'])}, cần đối chiếu chi phí."
+            reply+='\nChưa chốt hóa đơn cuối cùng.'
         return reply,None
     s=snapshot(db); today=hotel_today()
     def listing(rows,label,fields):
@@ -94,7 +99,7 @@ def execute_front(db,action,args):
         rows=[]
         for inv in db.scalars(select(Invoice)).all():
             due=business.invoice_due(inv)
-            if due>0:rows.append({'code':inv.booking.code,'room':inv.booking.room.number,'due':money(due),'amount':due})
+            if due>0:rows.append({'code':inv.booking.code,'room':business.assigned_room_numbers(inv.booking),'due':money(due),'amount':due})
         reply,_=listing(rows,'Hóa đơn còn phải thu',('code','room','due'))
         return reply+(f'\nTổng còn phải thu: {money(sum(r["amount"] for r in rows))}.' if rows else ''),None
     if action=='pending_bookings':return listing(s['pending'],'Đơn đang chờ xác nhận',('code','customer','room','checkin'))

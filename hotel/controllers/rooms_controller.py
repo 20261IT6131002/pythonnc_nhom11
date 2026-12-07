@@ -1,5 +1,6 @@
 from __future__ import annotations
 from datetime import date, timedelta
+from hotel.models.common import hotel_today
 from pathlib import Path
 from sqlalchemy import select
 from hotel.models.entities import (AuditLog, Booking, Customer, HotelService, Invoice, Room, RoomType, User)
@@ -144,13 +145,12 @@ class RoomsControllerMixin:
             return result
 
     def room_map(self, on_date=None):
-        day = date.fromisoformat(on_date) if on_date else date.today()
+        day = date.fromisoformat(on_date) if on_date else hotel_today()
         with self._session() as db:
             self._require_staff(db)
             rooms = HotelRepository(db).rooms()
             bookings = db.scalars(select(Booking).where(
-                business.active_booking_clause(), Booking.checkin_date <= day,
-                Booking.checkout_date > day)).all()
+                business.active_booking_clause(), ((Booking.checkin_date <= day) & (Booking.checkout_date > day)) | ((Booking.status == 'checked_in') if day == hotel_today() else False))).all()
             by_room = {}
             for booking in bookings:
                 assigned = [item.room_id for item in booking.room_assignments] or [booking.room_id]
@@ -158,9 +158,10 @@ class RoomsControllerMixin:
                     by_room.setdefault(room_id, []).append(booking)
             result = []
             for room in rooms:
-                booking = next(iter(by_room.get(room.id, [])), None)
+                candidates = by_room.get(room.id, [])
+                booking = next((b for b in candidates if b.status == 'checked_in'), next(iter(candidates), None))
                 status = ('inactive' if not room.active else
-                          'occupied' if booking and booking.status == 'checked_in' else
+                          'occupied' if booking and booking.status == 'checked_in' and day == hotel_today() else
                           'reserved' if booking else 'available')
                 image = db.scalar(select(RoomImage.image_url).where(
                     RoomImage.room_type_id == room.room_type_id).order_by(
@@ -173,3 +174,25 @@ class RoomsControllerMixin:
                     'booking_code': booking.code if booking else '',
                     'customer': booking.customer.full_name if booking else ''})
             return result
+
+    def quote_rooms(self, room_ids, checkin, checkout, guests):
+        from decimal import Decimal
+        start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)
+        business.dates_in_order(start,end)
+        ids = sorted({int(i) for i in room_ids})
+        count = catalog.positive_int(guests,1,30)
+        if not ids or len(ids)>20 or len(ids)>count or (end-start).days>366:
+            raise ValueError('Số phòng hoặc thời gian lưu trú không hợp lệ.')
+        with self._session() as db:
+            rooms = [self._must(db,Room,rid) for rid in ids]
+            if sum(room.room_type.capacity for room in rooms)<count:
+                raise ValueError('Phòng không đủ sức chứa.')
+            for room in rooms:
+                if not room.active or db.scalar(business.conflicting_query(room.id,start,end).limit(1)):
+                    raise ValueError('Phòng không còn khả dụng. Vui lòng tìm lại.')
+            rows=[]
+            for i in range((end-start).days):
+                day=start+timedelta(days=i)
+                rows.append({'day':str(day),'amount':sum((business.nightly_rate(db,room.room_type,day) for room in rooms),Decimal('0'))})
+            total=sum((row['amount'] for row in rows),Decimal('0'))
+            return {'nights':rows,'total':total,'average':business.money(total/len(rows))}

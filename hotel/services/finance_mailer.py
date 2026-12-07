@@ -19,7 +19,7 @@ def resolve_customer_email(booking: Booking, explicit_email: str | None = None) 
 
 def send_deposit_confirmation(booking: Booking, deposit: BookingDeposit,
                               pdf_bytes: bytes | None = None,
-                              recipient_email: str | None = None) -> bool:
+                              recipient_email: str | None = None, *, delivery=None) -> bool:
     email = resolve_customer_email(booking, recipient_email)
     if not email:
         return False
@@ -41,13 +41,13 @@ def send_deposit_confirmation(booking: Booking, deposit: BookingDeposit,
         f"Ban quản lý GrandStay Hotel & Resort"
     )
     filename = f"phieu_dat_coc_{booking.code}.pdf" if pdf_bytes else None
-    mailer.send_email_with_attachment(email, subject, body, pdf_bytes, filename)
+    (delivery or mailer.send_email_with_attachment)(email, subject, body, pdf_bytes, filename)
     return True
 
 
 def send_invoice_notification(invoice: Invoice, pdf_bytes: bytes | None = None,
                               customer_snapshot=None,
-                              recipient_email: str | None = None) -> bool:
+                              recipient_email: str | None = None, *, delivery=None) -> bool:
     booking = invoice.booking
     email = resolve_customer_email(booking, recipient_email)
     if not email:
@@ -82,13 +82,13 @@ def send_invoice_notification(invoice: Invoice, pdf_bytes: bytes | None = None,
         f"GrandStay Hotel & Resort"
     )
     filename = f"hoa_don_{booking.code}.pdf" if pdf_bytes else None
-    mailer.send_email_with_attachment(email, subject, body, pdf_bytes, filename)
+    (delivery or mailer.send_email_with_attachment)(email, subject, body, pdf_bytes, filename)
     return True
 
 
 def send_refund_notification(booking: Booking, refund: Refund,
                              pdf_bytes: bytes | None = None,
-                             recipient_email: str | None = None) -> bool:
+                             recipient_email: str | None = None, *, delivery=None) -> bool:
     email = resolve_customer_email(booking, recipient_email)
     if not email:
         return False
@@ -108,12 +108,12 @@ def send_refund_notification(booking: Booking, refund: Refund,
         f"GrandStay Hotel & Resort"
     )
     filename = f"phieu_hoan_tien_{booking.code}.pdf" if pdf_bytes else None
-    mailer.send_email_with_attachment(email, subject, body, pdf_bytes, filename)
+    (delivery or mailer.send_email_with_attachment)(email, subject, body, pdf_bytes, filename)
     return True
 
 
 def send_payment_receipt(invoice: Invoice, payment: Payment,
-                         recipient_email: str | None = None) -> bool:
+                         recipient_email: str | None = None, *, delivery=None) -> bool:
     booking = invoice.booking
     email = resolve_customer_email(booking, recipient_email)
     if not email:
@@ -131,5 +131,5 @@ def send_payment_receipt(invoice: Invoice, payment: Payment,
         f"Trân trọng cảm ơn Quý khách,\n"
         f"GrandStay Hotel & Resort"
     )
-    mailer.send_email_with_attachment(email, subject, body)
+    (delivery or mailer.send_email_with_attachment)(email, subject, body)
     return True

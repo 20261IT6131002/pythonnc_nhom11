@@ -35,10 +35,14 @@ class GrandStayApp(tk.Tk):
         style.configure('Page.TFrame', background=BACKGROUND)
         style.configure('Page.TLabel', background=BACKGROUND, foreground=INK)
         style.configure('Card.TFrame', background=WHITE)
-        style.configure('TButton', font=(FONT, 10, 'bold'), padding=(14, 10))
-        style.configure('Accent.TButton', background=NAVY, foreground=WHITE, padding=(17, 10))
+        style.configure('TButton', font=(FONT, 10, 'bold'), padding=(11, 7))
+        style.configure('Accent.TButton', background=NAVY, foreground=WHITE, padding=(14, 7))
         style.map('Accent.TButton', background=[('active', '#27547a')],
                   foreground=[('active', WHITE)])
+        style.configure('TEntry', padding=5)
+        style.configure('TCombobox', padding=4)
+        style.configure('TNotebook.Tab', padding=(12,7), font=(FONT,10,'bold'))
+        style.map('TButton', foreground=[('disabled','#9aa6b1')], background=[('active','#e8eff6')])
         style.configure('Treeview', background=WHITE, fieldbackground=WHITE,
                         foreground=INK, rowheight=35, font=(FONT, 10), borderwidth=0)
         style.configure('Treeview.Heading', background='#f5f7fa', foreground='#7c8b99',
@@ -82,14 +86,11 @@ class GrandStayApp(tk.Tk):
         self.pending_booking_room = None
         from hotel.views.guest import GuestView
         self._replace(GuestView)
-<<<<<<< Updated upstream
-        if getattr(self.controller, "_chat_booking_handoff", None):
-            view = self.host.winfo_children()[0]
-            view.after(100, view.ask)
-=======
         if pending_room is not None:
             self.host.winfo_children()[0].book_room(pending_room)
->>>>>>> Stashed changes
+        elif getattr(self.controller, "_chat_booking_handoff", None):
+            view = self.host.winfo_children()[0]
+            view.after(100, view.ask)
 
     def show_guest(self):
         self.pending_booking_room = None

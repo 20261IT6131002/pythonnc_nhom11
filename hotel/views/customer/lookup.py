@@ -3,23 +3,19 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success, pretty)
 
 
 class CustomerLookupMixin:
-<<<<<<< Updated upstream
     def show_lookup(self, booking_code="", phone=""):
-=======
-    def show_lookup(self):
         self._remember_page('lookup')
->>>>>>> Stashed changes
         self._clear()
         self._banner('GRANDSTAY RESERVATION', 'Tra cứu đặt phòng',
                      'Nhập mã đơn và số điện thoại đã sử dụng khi đặt phòng.')
         section = self._section()
         card = tk.Frame(section, bg=WHITE, highlightbackground=EDGE,
                         highlightthickness=1, padx=28, pady=26)
-        card.pack(anchor='center', fill='x', padx=170)
+        card.pack(anchor='center', fill='x', padx=60)
         text(card, 'Tra cứu đặt phòng của bạn', 17, NAVY, WHITE, 'bold').pack(anchor='w')
         text(card, 'Thông tin đặt phòng được bảo vệ bằng mã đơn và số điện thoại.',
              10, MUTED, WHITE).pack(anchor='w', pady=(6, 22))
@@ -35,19 +31,8 @@ class CustomerLookupMixin:
                 booking = self.c.lookup(code_var.get(), phone_var.get())
                 for child in result.winfo_children():
                     child.destroy()
-                lines = [f"Mã đơn: {booking['code']}", f"Khách hàng: {booking['customer']}",
-                         f"Phòng: {booking['room']}",
-                         f"Thời gian: {booking['checkin']} → {booking['checkout']}",
-                         f"Trạng thái đơn: {booking['status']}",
-                         f"Tiền đặt cọc: {booking['deposit']}",
-                         f"Thanh toán: {booking['payment_status']}"]
-                if booking.get('online_payment'):
-                    states={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh thanh toán tiền phòng','rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy'}
-                    lines.append('Thanh toán tiền phòng: '+states.get(booking['online_payment_state'],'')+' · '+booking['room_total'])
-                if booking.get('has_invoice'):
-                    lines.append(f"Tổng hóa đơn: {booking['total_amount']}")
-                for line in lines:
-                    text(result, line, 11, NAVY, WHITE).pack(anchor='w', pady=4)
+                from hotel.views.components.booking_detail import detail_content
+                detail_content(result, booking)
 
                 if booking.get('online_payment'):
                     def open_payment():
@@ -71,11 +56,15 @@ class CustomerLookupMixin:
                             initialfile=f"hoa_don_{booking['code']}.pdf",
                             filetypes=[('PDF', '*.pdf')])
                         if path:
-                            self.c.export_invoice(booking['invoice_id'], path)
+                            self.c.export_invoice(booking['invoice_id'], path, code=code_var.get(), phone=phone_var.get())
                             success(self, 'Đã tải hóa đơn PDF:\n' + path)
                     solid_button(result, 'Tải hóa đơn PDF ↗', download_invoice, light=True).pack(anchor='w', pady=(10, 0))
             except Exception as exc:
-                error(self, exc)
+                for child in result.winfo_children():
+                    child.destroy()
+                text(result, str(exc), 10, '#a33b32', WHITE, wraplength=600).pack(anchor='w')
 
         solid_button(card, 'Tra cứu →', lookup).pack(anchor='w', pady=(20, 0))
+        if booking_code and phone:
+            lookup()
         self._footer()

@@ -33,7 +33,11 @@ def show_booking_payment(parent, controller, code, on_verified=None):
     def fmt(value): return f'{Decimal(value):,.0f} VND'
     label('Tiền phòng: '+fmt(data['room_amount']))
     label('Giảm giá: '+fmt(data['discount']))
-    label('CẦN THANH TOÁN: '+fmt(data['amount']),True,GREEN)
+    label('Số tiền yêu cầu ban đầu: '+fmt(data['amount']),True,GREEN)
+    if data['state'] == 'verified':
+        label('Tiền phòng hiện tại: '+fmt(data.get('current_total',data['amount'])))
+        label('Đã thu: '+fmt(data.get('net_paid','0'))+' · Còn thiếu: '+fmt(data.get('balance_due','0')))
+        label('Tiền thừa (nếu có): '+fmt(data.get('excess','0')))
     timer=label('',True,'#b45532')
     status=label('',True)
     form=tk.Frame(body,bg=WHITE)
@@ -85,10 +89,13 @@ def show_booking_payment(parent, controller, code, on_verified=None):
         timer.config(text=(f'Giữ phòng còn {seconds//60:02d}:{seconds%60:02d}' if st in ('awaiting','submitted','rejected') else ''))
         labels={'awaiting':'Chờ thanh toán','submitted':'Đã gửi yêu cầu · Chờ lễ tân đối soát (chưa thanh toán thành công)',
                 'rejected':'Chưa xác minh: '+item['review_note'],'verified':'✓ ĐẶT PHÒNG THÀNH CÔNG · Mã: '+code,
-                'expired':'Hết hạn giữ phòng · Không chuyển tiền thêm','cancelled':'Đơn đã hủy'}
+                'expired':'Hết hạn giữ phòng · Không chuyển tiền thêm','cancelled':'Đơn đã hủy','late_received':'Đã nhận tiền sau hạn · Chờ lễ tân hoàn tiền','late_refunded':'Đã hoàn tiền chuyển đến muộn'}
         status.config(text=labels.get(st,st),fg=GREEN if st=='verified' else NAVY)
-        active=st in ('awaiting','rejected')
-        btn.config(state='normal' if active else 'disabled')
+        late_report=st=='expired' and not item.get('submitted') and has_bank
+        active=st in ('awaiting','rejected') or late_report
+        if late_report and method.get()!='bank_transfer':
+            method.set('bank_transfer')
+        btn.config(state='normal' if active else 'disabled',text='Báo đã chuyển tiền trước đó' if late_report else 'Gửi yêu cầu đối soát')
         if not active:
             form.pack_forget()
         elif not form.winfo_ismapped():
@@ -104,7 +111,7 @@ def show_booking_payment(parent, controller, code, on_verified=None):
         if not dlg.winfo_exists(): return
         try:
             st=apply(controller.booking_payment_status(code))
-            if st not in ('verified','expired','cancelled'): dlg.after(1000,poll)
+            if st not in ('verified','cancelled','late_refunded'): dlg.after(1000,poll)
         except Exception as exc:
             status.config(text='Không thể kiểm tra trạng thái: '+str(exc))
             btn.config(state='disabled')

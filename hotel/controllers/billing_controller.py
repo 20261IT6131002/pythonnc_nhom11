@@ -14,6 +14,21 @@ from hotel.models.customer_services import InvoiceCustomerSnapshot
 
 
 class BillingControllerMixin:
+    def _mail_failed(self, db, actor, code, exc):
+        # The money transaction is already committed; do not report it as failed.
+        import logging
+        logging.getLogger(__name__).warning('Không thể đưa email tài chính vào hàng đợi (%s).',type(exc).__name__)
+        try:
+            db.rollback()
+            business.log_event(db,actor,'finance.email_queue_failed',str(code)+': '+type(exc).__name__)
+            db.commit()
+        except Exception:
+            db.rollback()
+
+    def _email_delivery(self, db):
+        from hotel.services.notifications import enqueue
+        return lambda recipient, subject, body, attachment=None, filename=None: enqueue(db, recipient, subject, body, attachment, filename)
+
     def _online_payment_access(self, db, code):
         from hotel.models.entities import BookingPaymentRequest
         booking = db.scalar(select(Booking).where(Booking.code == str(code).strip().upper()))
@@ -102,15 +117,26 @@ class BillingControllerMixin:
         with self._session(read_committed=True) as db:
             actor = self._require_staff(db)
             b,row = booking_payment.lock(db,int(booking_id))
-            was_verified = row.status == 'verified'
+            was_verified = row.status in ('verified','late_received','late_refunded')
             result = booking_payment.review(db,b,row,actor,approve,amount,reference,note)
             if approve and not was_verified and result.get('deposit_id') and send_email:
                 try:
                     deposit = db.get(BookingDeposit,result['deposit_id'])
-                    finance_mailer.send_deposit_confirmation(b,deposit,pdf_service.deposit_receipt_pdf(deposit,b))
+                    finance_mailer.send_deposit_confirmation(b,deposit,pdf_service.deposit_receipt_pdf(deposit,b), delivery=self._email_delivery(db))
                 except Exception as exc:
-                    business.log_event(db,actor,'booking.payment.email_failed',b.code + ': ' + str(exc)[:150])
-                    db.commit()
+                    self._mail_failed(db,actor,b.code,exc)
+            return result
+
+    def checkout_preview(self, booking_id):
+        with self._session() as db:
+            self._require_staff(db)
+            b=self._must(db,Booking,booking_id)
+            result=business.room_balance(db,b)
+            now=business.local_now()
+            late=now.date()>b.checkout_date or (now.date()==b.checkout_date and now.time()>business._configured_time(db,'checkout_time','12:00'))
+            if late and not b.invoice and not any(f.kind=='late_checkout_fee' for f in business.stay_fees(db,b)):
+                result['late_fee']=business.fee_amount(db,'late_checkout_fee')
+            else: result['late_fee']=Decimal('0')
             return result
 
     def make_invoice(self, booking_id):
@@ -125,23 +151,22 @@ class BillingControllerMixin:
             payment = business.record_payment(db, invoice, amount, method, reference, actor)
             # Tự động gửi biên nhận thanh toán nếu có email khách
             try:
-                finance_mailer.send_payment_receipt(invoice, payment)
-            except Exception:
-                pass
+                finance_mailer.send_payment_receipt(invoice, payment, delivery=self._email_delivery(db))
+            except Exception as exc:
+                self._mail_failed(db,actor,invoice.booking_id,exc)
 
     def export_invoice(self, invoice_id, path, code=None, phone=None):
         with self._session() as db:
             user = self.user
             invoice = self._must(db, Invoice, invoice_id)
             if user:
-                if user.get('role') in ('admin', 'receptionist'):
-                    pass
-                elif invoice.booking and invoice.booking.customer and invoice.booking.customer.user_id == user.get('id'):
-                    pass
-                elif code and phone and invoice.booking and invoice.booking.code == str(code).strip().upper() and invoice.booking.customer.phone == str(phone).strip():
-                    pass
-                else:
+                current = self._require_user(db)
+                if current.role not in ('admin', 'receptionist') and invoice.booking.customer.user_id != current.id:
                     raise PermissionError('Không có quyền xuất hóa đơn của khách hàng khác.')
+            else:
+                from hotel.services.phone import phones_match
+                if not (code and phone and invoice.booking and invoice.booking.code == str(code).strip().upper() and phones_match(invoice.booking.customer.phone, phone)):
+                    raise PermissionError('Cần mã đặt phòng và số điện thoại để tải hóa đơn.')
             binary = pdf_service.invoice_pdf(invoice, db.get(InvoiceCustomerSnapshot, invoice.id))
         Path(path).write_bytes(binary)
 
@@ -152,7 +177,7 @@ class BillingControllerMixin:
             invoice = self._must(db, Invoice, invoice_id)
             binary = pdf_service.invoice_pdf(invoice, db.get(InvoiceCustomerSnapshot, invoice.id))
             snapshot = db.get(InvoiceCustomerSnapshot, invoice.id)
-            sent = finance_mailer.send_invoice_notification(invoice, binary, snapshot, recipient_email)
+            sent = finance_mailer.send_invoice_notification(invoice, binary, snapshot, recipient_email, delivery=self._email_delivery(db))
             if not sent:
                 raise ValueError('Không tìm thấy địa chỉ email hợp lệ của khách hàng để gửi hóa đơn.')
 
@@ -166,9 +191,9 @@ class BillingControllerMixin:
             if send_email:
                 try:
                     pdf_bytes = pdf_service.deposit_receipt_pdf(deposit, booking)
-                    finance_mailer.send_deposit_confirmation(booking, deposit, pdf_bytes)
-                except Exception:
-                    pass
+                    finance_mailer.send_deposit_confirmation(booking, deposit, pdf_bytes, delivery=self._email_delivery(db))
+                except Exception as exc:
+                    self._mail_failed(db,actor,booking_id,exc)
             return deposit_id
 
     def export_deposit_receipt(self, deposit_id, path):
@@ -185,7 +210,7 @@ class BillingControllerMixin:
             self._require_staff(db)
             deposit = self._must(db, BookingDeposit, deposit_id)
             binary = pdf_service.deposit_receipt_pdf(deposit, deposit.booking)
-            sent = finance_mailer.send_deposit_confirmation(deposit.booking, deposit, binary, recipient_email)
+            sent = finance_mailer.send_deposit_confirmation(deposit.booking, deposit, binary, recipient_email, delivery=self._email_delivery(db))
             if not sent:
                 raise ValueError('Đơn đặt phòng chưa có thông tin email để gửi phiếu cọc.')
 
@@ -194,6 +219,17 @@ class BillingControllerMixin:
         with self._session() as db:
             self._require_staff(db)
             booking = self._must(db, Booking, booking_id)
+            from hotel.models.entities import BookingPaymentRequest
+            request = db.get(BookingPaymentRequest, booking.id)
+            if request and request.status == 'late_received':
+                limit = finance.booking_net_paid(booking)
+                return {'suggested_amount':limit,'refundable_limit':limit,'policy':'Khoản chuyển đến muộn: hoàn toàn bộ số tiền thực nhận.','days_ahead':0}
+            if booking.status in ('confirmed','checked_in'):
+                balance = business.room_balance(db, booking)
+                if booking.invoice:
+                    balance['excess'] = max(Decimal('0'), finance.booking_net_paid(booking) - booking.invoice.total_amount)
+                if balance['excess'] > 0:
+                    return {'suggested_amount':balance['excess'],'refundable_limit':finance.booking_net_paid(booking),'policy':'Tiền thừa sau khi điều chỉnh đơn; hoàn sau khi kiểm tra chi phí.','days_ahead':0}
             return finance.suggest_cancellation_refund(booking)
 
     def record_refund(self, booking_id, amount, method, reason='', send_email=True):
@@ -206,9 +242,9 @@ class BillingControllerMixin:
             if send_email:
                 try:
                     pdf_bytes = pdf_service.refund_receipt_pdf(refund, booking)
-                    finance_mailer.send_refund_notification(booking, refund, pdf_bytes)
-                except Exception:
-                    pass
+                    finance_mailer.send_refund_notification(booking, refund, pdf_bytes, delivery=self._email_delivery(db))
+                except Exception as exc:
+                    self._mail_failed(db,actor,booking_id,exc)
             return refund_id
 
     def export_refund_receipt(self, refund_id, path):
@@ -225,7 +261,7 @@ class BillingControllerMixin:
             self._require_staff(db)
             refund = self._must(db, Refund, refund_id)
             binary = pdf_service.refund_receipt_pdf(refund, refund.booking)
-            sent = finance_mailer.send_refund_notification(refund.booking, refund, binary, recipient_email)
+            sent = finance_mailer.send_refund_notification(refund.booking, refund, binary, recipient_email, delivery=self._email_delivery(db))
             if not sent:
                 raise ValueError('Đơn đặt phòng chưa có thông tin email để gửi phiếu hoàn tiền.')
 
@@ -259,6 +295,7 @@ class BillingControllerMixin:
                 'customer': b.customer.full_name if b and b.customer else '',
                 'room': b.room.number if b and b.room else '',
                 'room_amount': vnd(inv.room_amount),
+                'stay_fees': [{'kind': fee.kind,'amount':vnd(fee.amount)} for fee in business.stay_fees(db,b)] if b else [],
                 'services_amount': vnd(inv.services_amount),
                 'discount_amount': vnd(inv.discount_amount),
                 'total_amount': vnd(inv.total_amount),
@@ -298,6 +335,10 @@ class BillingControllerMixin:
             rep = finance.comprehensive_financial_report(db, d1, d2)
             # Định dạng VND cho giao diện
             return {
+                'chart_data': {'payments': float(rep['payments_total']), 'deposits': float(rep['deposits_total']),
+                               'refunds': float(rep['refunds_total']), 'net': float(rep['net_revenue']),
+                               'daily_net': {day: float(amount) for day, amount in rep['daily_net'].items()},
+                               'methods': [(m['name'], float(m['net'])) for m in rep['methods'].values()]},
                 'date_from': str(d1),
                 'date_to': str(d2),
                 'payments_count': rep['payments_count'],
@@ -343,3 +384,10 @@ class BillingControllerMixin:
             binary = pdf_service.comprehensive_report_pdf(d1, d2, rep)
         Path(path).write_bytes(binary)
 
+    def export_financial_excel(self, start, end, path):
+        from hotel.services.report_excel import export_report
+        d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+        with self._session() as db:
+            self._require_staff(db, admin=True)
+            rep = finance.comprehensive_financial_report(db,d1,d2)
+        export_report(rep,path)

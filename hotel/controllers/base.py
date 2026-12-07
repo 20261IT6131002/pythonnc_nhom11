@@ -9,6 +9,8 @@ import hmac
 class BaseController:
     def __init__(self, session_factory=None):
         self.session_factory = session_factory or SessionLocal
+        from hotel.services.notifications import install
+        install(self.session_factory)
         self.user = None  # Snapshot của nhân viên; không giữ Session/ORM trong View.
 
     @contextmanager

@@ -5,7 +5,7 @@ import re
 from sqlalchemy import select
 
 from hotel.models.entities import BookingPromotion, Invoice, Promotion, User
-from hotel.services.business import booking_hold_expired, log_event, money
+from hotel.services.business import booking_hold_expired, log_event, money, room_charge
 from hotel.services.catalog import checked_name, positive_int
 from hotel.services.service_orders import authorize_booking, locked_booking
 
@@ -87,7 +87,7 @@ def redeem(db, booking_id, code, actor_id=None, *, commit=True):
         raise ValueError('Mã khuyến mãi không tồn tại, chưa hiệu lực hoặc đã hết hạn.')
     if promotion.used_count >= promotion.usage_limit:
         raise ValueError('Mã khuyến mãi đã hết lượt sử dụng.')
-    room_amount = booking.nightly_price * (booking.checkout_date - booking.checkin_date).days
+    room_amount = room_charge(booking)
     if room_amount < promotion.minimum_amount:
         raise ValueError('Tiền phòng chưa đạt mức tối thiểu của chương trình.')
     discount = promotion.value

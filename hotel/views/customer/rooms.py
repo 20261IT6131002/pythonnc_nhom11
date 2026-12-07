@@ -1,12 +1,35 @@
 from __future__ import annotations
 import tkinter as tk
 from datetime import date, timedelta
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, messagebox
+from pathlib import Path
+from PIL import Image, ImageTk
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
+from hotel.views.components.widget_helpers import (add_tree, choice_id, booking_date_entry, refresh_booking_dates, error, form_dialog, success)
 
 
 class CustomerRoomsMixin:
+    def _room_picture(self, parent, room, height):
+        image_path = room.get('image_path')
+        if image_path:
+            path = Path(image_path)
+            if not path.is_absolute():
+                path = Path(__file__).resolve().parents[3] / path
+            try:
+                with Image.open(path) as source:
+                    img = source.convert('RGB')
+                    img.thumbnail((720 if height > 180 else 360, height), Image.Resampling.LANCZOS)
+                    photo = ImageTk.PhotoImage(img)
+                label = tk.Label(parent, image=photo, bg=BACKGROUND)
+                label.image = photo
+                label.pack(fill='x')
+                return
+            except (OSError, ValueError):
+                pass
+        art = tk.Canvas(parent, height=height, bg='#b3c7d4', highlightthickness=0)
+        art.pack(fill='x')
+        art.bind('<Configure>', lambda event: hotel_art(art, event.width, height, room=True))
+
     def show_rooms(self):
         self._remember_page('rooms')
         self._clear()
@@ -15,25 +38,44 @@ class CustomerRoomsMixin:
         content = self._section(35)
         self._search_form(content)
         list_area = tk.Frame(content, bg=WHITE)
-        list_area.pack(fill='x', pady=(28, 0))
+        list_area.pack(fill='x', pady=(14, 0))
         try:
             type_id = next((t['id'] for t in self.c.public_types()
                             if t['name'] == self.type_name.get()), None)
+            guests = int(self.guests.get())
+            if not 1 <= guests <= 30: raise ValueError('Số khách phải từ 1 đến 30.')
             rooms = self.c.available(self.start.get(), self.end.get(),
-                                     self.guests.get(), room_type_id=type_id)
-            text(list_area, 'DANH SÁCH PHÒNG', 9, '#a68255', WHITE,
-                 'bold').pack(anchor='w')
-            text(list_area, f'{len(rooms)} phòng phù hợp', 23, NAVY, WHITE,
-                 'bold').pack(anchor='w', pady=(7, 20))
-            cards = tk.Frame(list_area, bg=WHITE)
-            cards.pack(fill='x')
-            if not rooms:
-                empty = tk.Frame(cards, bg=BACKGROUND, padx=30, pady=45)
-                empty.pack(fill='x')
-                text(empty, 'Không tìm thấy phòng phù hợp. Hãy đổi ngày hoặc số khách.',
-                     11, MUTED, BACKGROUND).pack()
-            for i, room in enumerate(rooms):
-                self._room_card(cards, room, i)
+                                     1, room_type_id=type_id)
+            self._search_snapshot=(self.start.get(),self.end.get(),self.guests.get(),self.type_name.get())
+            self._selected_rooms = {}
+            self._room_checks = {}
+            self._selection_label = tk.StringVar(value='Chưa chọn phòng')
+            self._selection_button = None
+            text(list_area, f'{len(rooms)} phòng còn trống', 21, NAVY, WHITE,'bold').pack(anchor='w')
+            nights=(date.fromisoformat(self.end.get())-date.fromisoformat(self.start.get())).days
+            text(list_area,f'{nights} đêm · {guests} khách · Chọn một hoặc nhiều phòng phù hợp sức chứa.',10,MUTED,WHITE).pack(anchor='w',pady=(4,10))
+            tools = tk.Frame(list_area, bg=BACKGROUND,padx=10,pady=8); tools.pack(fill='x', pady=(0, 8))
+            ttk.Label(tools, textvariable=self._selection_label,style='Page.TLabel').pack(side='left')
+            self._selection_button=solid_button(tools,'Tiếp tục đặt phòng →',self._book_selected_rooms)
+            self._selection_button.configure(state='disabled');self._selection_button.pack(side='right')
+            sort=tk.StringVar(value='Giá thấp trước');filter_single=tk.BooleanVar(value=False)
+            filters=tk.Frame(list_area,bg=WHITE);filters.pack(fill='x',pady=6)
+            ttk.Label(filters,text='Sắp xếp').pack(side='left',padx=(0,6))
+            ttk.Combobox(filters,textvariable=sort,state='readonly',values=['Giá thấp trước','Giá cao trước','Sức chứa lớn trước'],width=20).pack(side='left')
+            ttk.Checkbutton(filters,text='Chỉ hiện phòng đủ chỗ cho cả nhóm',variable=filter_single).pack(side='right')
+            cards = tk.Frame(list_area, bg=WHITE);cards.pack(fill='x')
+            for column in range(3):cards.columnconfigure(column,weight=1,uniform='roomcards')
+            def draw(*_):
+                for w in cards.winfo_children():w.destroy()
+                self._room_checks={}
+                visible=[r for r in rooms if not filter_single.get() or r['capacity']>=guests]
+                if filter_single.get():
+                    self._selected_rooms={r['id']:r for r in visible if r['id'] in self._selected_rooms}
+                self._update_selection()
+                visible.sort(key=lambda r: r['capacity'] if sort.get()=='Sức chứa lớn trước' else r['nightly_price'],reverse=sort.get()!='Giá thấp trước')
+                if not visible: text(cards,'Không có phòng phù hợp. Hãy điều chỉnh bộ lọc hoặc ngày lưu trú.',11,MUTED,WHITE).pack(pady=24)
+                for i,room in enumerate(visible):self._room_card(cards,room,i)
+            sort.trace_add('write',draw);filter_single.trace_add('write',draw);draw()
         except Exception as exc:
             error(self, exc)
         self._footer()
@@ -42,33 +84,73 @@ class CustomerRoomsMixin:
         card = tk.Frame(parent, bg=WHITE, highlightbackground=EDGE, highlightthickness=1)
         card.grid(row=index // 3, column=index % 3, sticky='nsew', padx=8, pady=8)
         parent.grid_columnconfigure(index % 3, weight=1, uniform='roomcards')
-        art = tk.Canvas(card, height=170, bg='#b3c7d4', highlightthickness=0)
-        art.pack(fill='x')
-        art.bind('<Configure>', lambda e: hotel_art(art, e.width, 170, room=True))
-        details = tk.Frame(card, bg=WHITE, padx=18, pady=16)
+        self._room_picture(card, room, 145)
+        details = tk.Frame(card, bg=WHITE, padx=12, pady=12)
         details.pack(fill='x')
         text(details, f"Tầng {room['floor']} · Tối đa {room['capacity']} khách",
              9, GOLD, WHITE, 'bold').pack(anchor='w')
         text(details, f"{room['type']} · {room['number']}", 15, NAVY,
              WHITE, 'bold').pack(anchor='w', pady=(6, 7))
+        if room.get('amenities'):
+            text(details, ' · '.join(room['amenities']), 9, MUTED, WHITE, wraplength=240).pack(anchor='w')
         text(details, room['description'] or 'Không gian hiện đại, tiện nghi.',
-             9, MUTED, WHITE, wraplength=280, justify='left').pack(anchor='w')
+             9, MUTED, WHITE, wraplength=240, justify='left').pack(anchor='w')
         price = tk.Frame(details, bg=WHITE)
         price.pack(fill='x', pady=(18, 0))
-        text(price, room['price'] + ' / đêm', 12, NAVY, WHITE,
-             'bold').pack(side='left')
-        solid_button(details, 'Đặt phòng →',
-                     lambda selected=room: self.book_room(selected)).pack(
-                         anchor='e', pady=(10, 0))
+        text(price, room['price'] + ' / đêm TB', 12, NAVY, WHITE, 'bold').pack(anchor='w')
+        nights=(date.fromisoformat(self._search_snapshot[1])-date.fromisoformat(self._search_snapshot[0])).days
+        text(price,f"{room['nightly_price']*nights:,.0f}đ / {nights} đêm (trước ưu đãi)",9,MUTED,WHITE).pack(anchor='w')
+        selected = tk.BooleanVar(value=room['id'] in self._selected_rooms)
+        def toggle():
+            if selected.get(): self._selected_rooms[room['id']] = room
+            else: self._selected_rooms.pop(room['id'], None)
+            self._update_selection()
+        ttk.Checkbutton(details, text='Chọn phòng này', variable=selected, command=toggle).pack(anchor='w', pady=5)
+        single=solid_button(details,'Đặt riêng phòng này →',lambda selected=room:self.book_room(selected))
+        single.configure(state='normal' if int(self._search_snapshot[2])<=room['capacity'] else 'disabled')
+        single.pack(anchor='e',pady=(5,0))
+
+    def _update_selection(self):
+        n=len(self._selected_rooms);capacity=sum(r['capacity'] for r in self._selected_rooms.values())
+        names=', '.join(r['number'] for r in self._selected_rooms.values())
+        if len(names)>32:names=names[:29]+'…'
+        self._selection_label.set(f'{n} phòng · {capacity} chỗ · {names}' if n else 'Chưa chọn phòng')
+        self._selection_button.configure(state='normal' if n and n<=int(self._search_snapshot[2])<=capacity else 'disabled')
+
+    def _validate_search_snapshot(self):
+        if getattr(self,'_search_snapshot',None) != (self.start.get(),self.end.get(),self.guests.get(),self.type_name.get()):
+            raise ValueError('Điều kiện tìm phòng đã thay đổi. Bấm Tìm phòng trống để cập nhật kết quả.')
+
+    def _book_selected_rooms(self):
+        try:
+            self._validate_search_snapshot()
+            selected = list(self._selected_rooms.values())
+            if not selected: raise ValueError('Hãy chọn ít nhất một phòng.')
+            guests = int(self.guests.get())
+            if not len(selected) <= guests <= sum(r['capacity'] for r in selected):
+                raise ValueError('Số khách phải phù hợp với sức chứa và số phòng đã chọn.')
+            quote = self.c.quote_rooms([r['id'] for r in selected], self.start.get(), self.end.get(), guests)
+            bundle = dict(selected[0], room_ids=[r['id'] for r in selected], number=', '.join(r['number'] for r in selected),
+                          type=f'{len(selected)} phòng', capacity=sum(r['capacity'] for r in selected),
+                          description='; '.join(f"{r['number']} ({r['type']})" for r in selected), price=f"{quote['average']:,.0f}đ")
+            self.book_room(bundle)
+        except Exception as exc: error(self, exc)
 
     def book_room(self, room):
         """Open the booking workflow as a full customer page, never a modal."""
+        try:
+            if 'search_checkin' not in room and getattr(self,'_current_page',None)=='rooms':self._validate_search_snapshot()
+            count=int(room.get('search_guests',self.guests.get()))
+            if not 1<=count<=room['capacity']:
+                raise ValueError('Phòng không đủ sức chứa. Hãy chọn nhiều phòng hoặc điều chỉnh số khách.')
+        except (ValueError, TypeError) as exc:
+            error(self,exc);return
         self._remember_page('booking')
         account = self.c.user if self.c.user and self.c.user['role'] == 'customer' else None
         if not account:
             # Keep the selected room in memory so a successful customer login
             # returns directly to this room's booking page.
-            self.app.pending_booking_room = room
+            self.app.pending_booking_room = dict(room, search_guests=self.guests.get(), search_checkin=self.start.get(), search_checkout=self.end.get())
             self.app.show_login()
             return
         self._clear()
@@ -78,34 +160,35 @@ class CustomerRoomsMixin:
         solid_button(section, '← Quay lại danh sách phòng', self._go_back,
                      light=True).pack(anchor='w', pady=(0, 18))
 
-        details = tk.Frame(section, bg=WHITE, highlightbackground=EDGE,
-                           highlightthickness=1, padx=24, pady=22)
-        details.pack(fill='x')
-        photo = tk.Canvas(details, height=210, bg='#b3c7d4', highlightthickness=0)
-        photo.pack(fill='x', pady=(0, 20))
-        photo.bind('<Configure>', lambda e: hotel_art(photo, e.width, 210, room=True))
+        layout=tk.Frame(section,bg=WHITE);layout.pack(fill='x')
+        layout.columnconfigure(0,weight=3);layout.columnconfigure(1,weight=2)
+        details = tk.Frame(layout, bg=WHITE, highlightbackground=EDGE,
+                           highlightthickness=1, padx=16, pady=14)
+        details.grid(row=0,column=1,sticky='nsew',padx=(10,0))
+        text(details,'2 / 3 · KIỂM TRA ĐẶT PHÒNG',9,GOLD,WHITE,'bold').pack(anchor='w',pady=(0,8))
+        if not room.get('room_ids'): self._room_picture(details, room, 125)
         text(details, f"{room['type']} · Phòng {room['number']}", 22, NAVY,
              WHITE, 'bold').pack(anchor='w')
-        text(details, f"Tầng {room['floor']}  ·  Tối đa {room['capacity']} khách",
+        text(details, (f"Tổng sức chứa {room['capacity']} khách" if room.get('room_ids') else f"Tầng {room['floor']}  ·  Tối đa {room['capacity']} khách"),
              10, GOLD, WHITE, 'bold').pack(anchor='w', pady=(7, 10))
         text(details, room.get('description') or 'Không gian hiện đại, tiện nghi.',
-             10, MUTED, WHITE, wraplength=850, justify='left').pack(anchor='w')
-        text(details, f"Giá tham khảo: {room['price']} / đêm",
+             10, MUTED, WHITE, wraplength=250, justify='left').pack(anchor='w')
+        text(details, f"Giá tham khảo: {room['price']} / đêm TB",
              14, NAVY, WHITE, 'bold').pack(anchor='w', pady=(14, 0))
 
-        form = tk.Frame(section, bg=WHITE, highlightbackground=EDGE,
-                        highlightthickness=1, padx=26, pady=24)
-        form.pack(fill='x', pady=(20, 0))
+        form = tk.Frame(layout, bg=WHITE, highlightbackground=EDGE,
+                        highlightthickness=1, padx=16, pady=14)
+        form.grid(row=0,column=0,sticky='nsew')
         text(form, 'Thông tin khách lưu trú', 19, NAVY, WHITE, 'bold').pack(anchor='w')
-        text(form, 'Các mục có dấu * là bắt buộc. Ngày theo định dạng YYYY-MM-DD.',
+        text(form, 'Các mục có dấu * là bắt buộc. Chọn ngày trên lịch.',
              10, MUTED, WHITE).pack(anchor='w', pady=(5, 18))
 
         defaults = {
             'name': account['name'] if account else '',
             'phone': account.get('phone', '') if account else '',
             'email': account.get('email', '') if account else '',
-            'guests': self.guests.get(), 'checkin': self.start.get(),
-            'checkout': self.end.get(), 'promotion_code': '', 'notes': '',
+            'guests': room.get('search_guests', self.guests.get()), 'checkin': room.get('search_checkin', self.start.get()),
+            'checkout': room.get('search_checkout', self.end.get()), 'promotion_code': '', 'notes': '',
         }
         labels = [
             ('name', 'Họ và tên *'), ('phone', 'Số điện thoại *'),
@@ -115,6 +198,7 @@ class CustomerRoomsMixin:
             ('notes', 'Ghi chú'),
         ]
         self._booking_fields = {key: tk.StringVar(value=str(defaults[key])) for key, _ in labels}
+        refresh_booking_dates(self._booking_fields['checkin'], self._booking_fields['checkout'])
         self._booking_room = room
         self._booking_account = True
         grid = tk.Frame(form, bg=WHITE)
@@ -126,36 +210,31 @@ class CustomerRoomsMixin:
                       pady=(0, 13))
             text(cell, label, 10, INK, WHITE, 'bold').pack(anchor='w', pady=(0, 6))
             if key in {'checkin', 'checkout'}:
-                date_entry(cell, self._booking_fields[key]).pack(fill='x')
+                booking_date_entry(cell, self._booking_fields[key], self._booking_fields['checkin'], self._booking_fields['checkout'], 10).pack(fill='x')
             else:
-                ttk.Entry(cell, textvariable=self._booking_fields[key]).pack(fill='x', ipady=7)
+                ttk.Entry(cell, textvariable=self._booking_fields[key],width=16).pack(fill='x', ipady=7)
             grid.grid_columnconfigure(col, weight=1, uniform='bookingform')
 
+        quote_label=text(details,'',12,NAVY,WHITE,'bold',wraplength=250,justify='left');quote_label.pack(anchor='w',pady=12)
+        def update_quote():
+            try:
+                f=self._booking_fields;ids=room.get('room_ids') or [room['id']]
+                q=self.c.quote_rooms(ids,f['checkin'].get(),f['checkout'].get(),f['guests'].get())
+                quote_label.configure(text=f"{len(q['nights'])} đêm · {len(ids)} phòng\nTổng tiền phòng: {q['total']:,.0f}đ\nTrước ưu đãi")
+            except Exception as exc:quote_label.configure(text='Chưa có báo giá hợp lệ. '+str(exc))
+        action_bar=tk.Frame(details,bg=WHITE);action_bar.pack(fill='x')
+        solid_button(action_bar,'Cập nhật báo giá',update_quote,light=True).pack(anchor='w')
+        solid_button(action_bar,'Tiếp tục thanh toán →',self._submit_booking).pack(anchor='w',pady=(5,0))
+        for key in ('checkin','checkout','guests'):
+            self._booking_fields[key].trace_add('write',lambda *_:quote_label.configure(text='Thông tin đã thay đổi. Cập nhật báo giá để xem tổng mới.'))
+        update_quote()
         self._booking_status = tk.Label(form, text='', bg=WHITE, fg='#a33b32',
                                         font=(FONT, 10), justify='left', anchor='w')
-        self._booking_status.pack(fill='x', pady=(12, 0))
-        buttons = tk.Frame(form, bg=WHITE)
-        buttons.pack(fill='x', pady=(18, 0))
-        solid_button(buttons, 'Xác nhận đặt phòng', self._submit_booking).pack(side='right')
+        self._booking_status.pack(fill='x', pady=(6, 0))
         self._footer()
 
     def _submit_booking(self):
         try:
-<<<<<<< Updated upstream
-            value['room_id'] = room_id
-            if not account:
-                self.c.request_guest_booking_otp(value['email'])
-                otp_values = form_dialog(self, 'Xác minh email trước khi đặt phòng', [
-                    ('otp', 'Mã OTP 6 chữ số gửi tới Gmail', ''),
-                ])
-                if otp_values is None:
-                    return
-                value['guest_otp'] = otp_values['otp']
-            code = self.c.book(value, online_payment=True)
-            from hotel.views.components.booking_payment import show_booking_payment
-            self.show_rooms()
-            show_booking_payment(self, self.c, code)
-=======
             if not self.c.user or self.c.user.get('role') != 'customer':
                 self.app.pending_booking_room = self._booking_room
                 self.app.show_login()
@@ -163,18 +242,23 @@ class CustomerRoomsMixin:
             value = {key: variable.get().strip()
                      for key, variable in self._booking_fields.items()}
             value['room_id'] = self._booking_room['id']
-            code = self.c.book(value)
-            self._clear()
-            self._banner('GRANDSTAY COLLECTION', 'Đã tiếp nhận đặt phòng',
-                         'Thông tin đặt phòng của bạn đã được lưu thành công.')
-            done = self._section(45)
-            text(done, 'ĐẶT PHÒNG THÀNH CÔNG', 10, GOLD, WHITE, 'bold').pack(anchor='w')
-            text(done, f'Mã đặt phòng: {code}', 25, NAVY, WHITE, 'bold').pack(anchor='w', pady=(10, 8))
-            text(done, 'Hãy lưu mã đặt phòng và số điện thoại để tra cứu. Lễ tân sẽ xác nhận yêu cầu.',
-                 11, MUTED, WHITE, wraplength=780, justify='left').pack(anchor='w', pady=(0, 20))
-            solid_button(done, 'Tra cứu đặt phòng', self.show_lookup).pack(side='left')
-            solid_button(done, 'Tiếp tục tìm phòng', self.show_rooms, light=True).pack(side='left', padx=12)
-            self._footer()
->>>>>>> Stashed changes
+            ids = self._booking_room.get('room_ids') or [value['room_id']]
+            if len(ids)>1: value['room_ids'] = ids
+            quote = self.c.quote_rooms(ids, value['checkin'], value['checkout'], value['guests'])
+            detail = '\n'.join(f"{row['day']}: {row['amount']:,.0f}đ" for row in quote['nights'][:14])
+            if len(quote['nights']) > 14:
+                detail += '\n…'
+            if not messagebox.askyesno('Kiểm tra giá phòng', f"{detail}\nTổng tiền phòng: {quote['total']:,.0f}đ\nMã ưu đãi (nếu có) sẽ được kiểm tra và áp dụng trước khi thanh toán.\nTiếp tục?", parent=self):
+                return
+            value['nightly_price'] = str(quote['average'])
+            value['total'] = str(quote['total'])
+            code = self.c.book(value, online_payment=True)
+            from hotel.views.components.booking_payment import show_booking_payment
+            self.show_lookup(code, value['phone'])
+            show_booking_payment(self, self.c, code)
         except Exception as exc:
-            self._booking_status.configure(text=str(exc), fg='#a33b32')
+            if self._booking_status.winfo_exists():
+                self._booking_status.configure(text=str(exc), fg='#a33b32',wraplength=300)
+                error(self,exc)
+            else:
+                error(self, exc)
