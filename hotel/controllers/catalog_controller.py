@@ -36,7 +36,9 @@ class CatalogControllerMixin:
         """Bảng giá công khai để hiển thị thẻ loại phòng tại trang chủ."""
         with self._session() as db:
             return [{'id': x.id, 'name': x.name, 'capacity': x.capacity,
-                     'price': vnd(x.nightly_price), 'description': x.description}
+                     'price': vnd(x.nightly_price), 'description': x.description,
+                     'image_path': db.scalar(select(RoomImage.image_url).where(
+                         RoomImage.room_type_id == x.id).order_by(RoomImage.sort_order, RoomImage.id).limit(1))}
                     for x in HotelRepository(db).types()]
 
     def public_services(self):

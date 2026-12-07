@@ -93,9 +93,7 @@ class CustomerHomeMixin:
                         highlightthickness=1)
         card.grid(row=index // 3, column=index % 3, sticky='nsew', padx=8, pady=8)
         parent.grid_columnconfigure(index % 3, weight=1, uniform='typecards')
-        art = tk.Canvas(card, height=150, bg='#b3c7d4', highlightthickness=0)
-        art.pack(fill='x')
-        art.bind('<Configure>', lambda e: hotel_art(art, e.width, 150, room=True))
+        self._room_picture(card, item, 210)
         details = tk.Frame(card, bg=WHITE, padx=18, pady=15)
         details.pack(fill='x')
         text(details, f"Tối đa {item['capacity']} khách", 9, GOLD, WHITE,

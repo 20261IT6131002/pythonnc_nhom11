@@ -106,9 +106,103 @@ class CustomerRoomsMixin:
             else: self._selected_rooms.pop(room['id'], None)
             self._update_selection()
         ttk.Checkbutton(details, text='Chọn phòng này', variable=selected, command=toggle).pack(anchor='w', pady=5)
+        ttk.Button(details, text='Xem chi tiết phòng', command=lambda: self._room_details(room, selected, toggle)).pack(anchor='w')
         single=solid_button(details,'Đặt riêng phòng này →',lambda selected=room:self.book_room(selected))
         single.configure(state='normal' if int(self._search_snapshot[2])<=room['capacity'] else 'disabled')
         single.pack(anchor='e',pady=(5,0))
+
+    def _room_details(self, room, selected, toggle):
+        try:
+            self._validate_search_snapshot()
+            album = self.c.public_room_album(room['id'])
+        except Exception as exc:
+            error(self, exc)
+            return
+        window = tk.Toplevel(self)
+        window.title(f"{room['type']} · Phòng {room['number']}")
+        window.transient(self.winfo_toplevel())
+        screen_w, screen_h = window.winfo_screenwidth(), window.winfo_screenheight()
+        width, height = min(1100, int(screen_w * .90)), min(680, int(screen_h * .82))
+        window.geometry(f'{width}x{height}+{(screen_w-width)//2}+{(screen_h-height)//2}')
+        window.grab_set()
+        window.bind('<Escape>', lambda _: window.destroy())
+        header = tk.Frame(window, bg=NAVY, padx=18, pady=12)
+        header.pack(fill='x')
+        text(header, window.title(), 16, WHITE, NAVY, 'bold').pack(side='left')
+        ttk.Button(header, text='Quay lại', command=window.destroy).pack(side='right')
+        gallery = ttk.Frame(window, padding=12)
+        gallery.pack(side='left', fill='both', expand=True)
+        viewer = ttk.Label(gallery, anchor='center')
+        viewer.pack(fill='both', expand=True)
+        caption = ttk.Label(gallery, wraplength=440)
+        caption.pack(pady=6)
+        strip = ttk.Frame(gallery)
+        strip.pack()
+
+        def picture(path, size):
+            source_path = Path(path)
+            if not source_path.is_absolute():
+                source_path = Path(__file__).resolve().parents[3] / source_path
+            try:
+                with Image.open(source_path) as source:
+                    img = source.convert('RGB')
+                    img.thumbnail(size, Image.Resampling.LANCZOS)
+                    return ImageTk.PhotoImage(img, master=window)
+            except (OSError, ValueError):
+                return None
+
+        def display(index):
+            path, label = album[index]
+            viewer.image = picture(path, (max(160, width-370), max(120, height-230)))
+            viewer.configure(image=viewer.image or '', text='' if viewer.image else 'Không mở được ảnh này')
+            caption.configure(text=f"{index+1}/{len(album)}  ·  {label or room['type']}")
+            for child in strip.winfo_children():
+                child.destroy()
+            for i in range(index // 4 * 4, min(index // 4 * 4 + 4, len(album))):
+                thumb = picture(album[i][0], (74, 48))
+                button = tk.Button(strip, image=thumb or '', text=str(i+1),
+                                   relief='sunken' if i == index else 'raised',
+                                   command=lambda pos=i: display(pos))
+                button.image = thumb
+                button.pack(side='left', padx=2)
+            prev.configure(state='normal' if index else 'disabled', command=lambda: display(index-1))
+            nxt.configure(state='normal' if index+1 < len(album) else 'disabled', command=lambda: display(index+1))
+
+        if album:
+            nav = ttk.Frame(gallery)
+            nav.pack(pady=6)
+            prev, nxt = ttk.Button(nav, text='‹ Ảnh trước'), ttk.Button(nav, text='Ảnh sau ›')
+            prev.pack(side='left')
+            nxt.pack(side='left')
+            display(0)
+        else:
+            viewer.configure(text='Loại phòng này chưa có ảnh.')
+
+        info = ttk.Frame(window, padding=18)
+        info.pack(side='right', fill='y')
+        start, end, guests, _ = self._search_snapshot
+        nights = (date.fromisoformat(end) - date.fromisoformat(start)).days
+        facts = [f"Tầng {room['floor']} · Tối đa {room['capacity']} khách"]
+        if float(room.get('area_sqm') or 0) > 0:
+            facts.append(f"Diện tích: {room['area_sqm']} m²")
+        for line in [*facts, room['description'], 'Tiện nghi: ' + (', '.join(room['amenities']) or 'Chưa cập nhật'),
+                     f'{start} → {end}', room['price'] + ' / đêm trung bình',
+                     f"{nights} đêm: {room['nightly_price'] * nights:,.0f} đ (trước ưu đãi)"]:
+            if line:
+                ttk.Label(info, text=line, wraplength=280).pack(anchor='w', pady=4)
+
+        def select_room():
+            selected.set(not selected.get())
+            toggle()
+            window.destroy()
+
+        ttk.Button(info, text='Bỏ chọn phòng' if selected.get() else 'Thêm vào phòng đã chọn',
+                   command=select_room).pack(fill='x', pady=5)
+        def book():
+            window.destroy()
+            self.book_room(room)
+        ttk.Button(info, text='Đặt riêng phòng này', command=book,
+                   state='normal' if int(guests) <= room['capacity'] else 'disabled').pack(fill='x')
 
     def _update_selection(self):
         n=len(self._selected_rooms);capacity=sum(r['capacity'] for r in self._selected_rooms.values())
