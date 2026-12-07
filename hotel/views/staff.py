@@ -277,12 +277,63 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(bar, 'Ghi nhận hoàn tiền', self._record_refund, True)
             self._button(bar, 'Xuất phiếu hoàn PDF', self._refund_pdf)
             self._button(bar, 'Gửi email hoàn tiền', self._refund_email)
-        self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows)
-        if tab == 'invoices':
-            iid = str(getattr(self,'_desk_invoice_id',''))
-            if iid and self.tree.exists(iid):
-                self.tree.selection_set(iid); self.tree.see(iid)
-            self._desk_invoice_id = None
+        if tab in ('invoices', 'deposits', 'refunds'):
+            all_rows = list(self.rows)
+            status_options = {
+                'invoices': ['Tất cả', 'Còn thiếu', 'Đã thanh toán đủ'],
+                'deposits': ['Tất cả', 'Đã nhận', 'Đã hoàn cọc', 'Đã cấn trừ'],
+                'refunds': ['Tất cả', 'Đã hoàn tất'],
+            }[tab]
+            filter_bar = ttk.Frame(panel)
+            filter_bar.pack(fill='x', pady=(0, 8))
+            query_var = tk.StringVar()
+            status_var = tk.StringVar(value='Tất cả')
+            count_var = tk.StringVar()
+            ttk.Label(filter_bar, text='Tìm (mã / khách / ghi chú):').pack(side='left', padx=(0, 6))
+            q_entry = ttk.Entry(filter_bar, textvariable=query_var, width=24)
+            q_entry.pack(side='left', padx=(0, 10))
+            ttk.Label(filter_bar, text='Trạng thái:').pack(side='left', padx=(0, 6))
+            status_box = ttk.Combobox(filter_bar, textvariable=status_var, values=status_options,
+                                      state='readonly', width=18)
+            status_box.pack(side='left', padx=(0, 10))
+            table_holder = ttk.Frame(panel)
+            table_holder.pack(fill='both', expand=True)
+
+            def apply_filter(*_):
+                needle = query_var.get().strip().casefold()
+                st = status_var.get()
+                filtered = []
+                for r in all_rows:
+                    if st != 'Tất cả':
+                        if tab == 'invoices' and st == 'Còn thiếu':
+                            if not str(r.get('status', '')).startswith('Còn thiếu'):
+                                continue
+                        elif str(r.get('status', '')) != st:
+                            continue
+                    if needle:
+                        hay = ' '.join(str(r.get(k, '')) for k in ('code', 'customer', 'room', 'reference', 'reason')).casefold()
+                        if needle not in hay:
+                            continue
+                    filtered.append(r)
+                self.rows = filtered
+                for w in table_holder.winfo_children():
+                    w.destroy()
+                self.tree = add_tree(table_holder, TABLE_COLUMNS[tab], self.rows)
+                count_var.set(f'Hiển thị {len(self.rows)}/{len(all_rows)} dòng')
+                if tab == 'invoices':
+                    iid = str(getattr(self, '_desk_invoice_id', ''))
+                    if iid and self.tree.exists(iid):
+                        self.tree.selection_set(iid)
+                        self.tree.see(iid)
+                    self._desk_invoice_id = None
+
+            self._button(filter_bar, 'Lọc', apply_filter)
+            ttk.Label(filter_bar, textvariable=count_var).pack(side='right')
+            q_entry.bind('<Return>', lambda _e: apply_filter())
+            status_box.bind('<<ComboboxSelected>>', apply_filter)
+            apply_filter()
+        else:
+            self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows)
         if tab == 'service_orders':
             ttk.Label(panel, text=f'Đang hiển thị {len(self.rows)} yêu cầu, tối đa 500 dòng theo bộ lọc.').pack(
                 anchor='w', pady=(6, 0))

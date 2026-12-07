@@ -70,8 +70,8 @@ class BillingScreenMixin:
         values = form_dialog(self, f"Gửi hóa đơn đơn #{row['code']} qua Email",
             [('email', 'Email người nhận', row.get('customer_email', ''))])
         if values is not None:
-            self.c.send_invoice_email(row['id'], values.get('email'))
-            success(self, f"Đã đưa hóa đơn PDF vào hàng đợi gửi tới: {values.get('email')}")
+            sent_to = self.c.send_invoice_email(row['id'], values.get('email'))
+            success(self, f"Đã đưa hóa đơn PDF vào hàng đợi gửi tới: {sent_to}")
 
     def _invoice_details(self):
         row = self._chosen()
@@ -105,7 +105,7 @@ class BillingScreenMixin:
             line.pack(fill='x', pady=2)
             is_bold = label in ('TỔNG CỘNG', 'CÒN THIẾU', 'Thực tế đã thu')
             text(line, label, 10, NAVY if is_bold else INK, WHITE, 'bold' if is_bold else 'normal').pack(side='left')
-            color = '#c45c60' if label == 'CÒN THIẾU' and val != '0 VND' else (GOLD if is_bold else INK)
+            color = '#c45c60' if (label == 'CÒN THIẾU' and not info.get('is_paid', val in ('0 ₫', '0 VND'))) else (GOLD if is_bold else INK)
             text(line, val, 10, color, WHITE, 'bold' if is_bold else 'normal').pack(side='right')
 
         # Lịch sử các khoản thanh toán
@@ -139,9 +139,13 @@ class BillingScreenMixin:
                    for b in self.c.table('bookings') if b['status'] in ('pending', 'confirmed', 'checked_in')]
         if not choices:
             raise ValueError('Không có đơn đặt phòng nào cần thu cọc.')
+        try:
+            default_amount = str(int(self.c.suggested_deposit(choice_id(choices[0]))))
+        except Exception:
+            default_amount = ''
         values = form_dialog(self, 'Ghi nhận thu tiền đặt cọc',
             [('booking', 'Đơn đặt phòng', choices[0], choices),
-             ('amount', 'Số tiền cọc (VND)', ''),
+             ('amount', 'Số tiền cọc (VND)', default_amount),
              ('method', 'Hình thức thu', 'cash', ['cash', 'bank_transfer', 'card_manual']),
              ('reference', 'Mã giao dịch / Ngân hàng', ''),
              ('notes', 'Ghi chú', '')])
@@ -162,10 +166,10 @@ class BillingScreenMixin:
     def _deposit_email(self):
         row = self._chosen()
         values = form_dialog(self, f"Gửi phiếu thu cọc đơn #{row['code']}",
-            [('email', 'Email khách hàng', '')])
+            [('email', 'Email khách hàng', row.get('customer_email', ''))])
         if values is not None:
-            self.c.send_deposit_email(row['id'], values.get('email'))
-            success(self, f"Đã đưa phiếu cọc vào hàng đợi gửi tới: {values.get('email')}")
+            sent_to = self.c.send_deposit_email(row['id'], values.get('email'))
+            success(self, f"Đã đưa phiếu cọc vào hàng đợi gửi tới: {sent_to}")
 
     def _record_refund(self):
         """Mở form hoàn tiền cho đơn."""
@@ -206,24 +210,33 @@ class BillingScreenMixin:
     def _refund_email(self):
         row = self._chosen()
         values = form_dialog(self, f"Gửi thông báo hoàn tiền đơn #{row['code']}",
-            [('email', 'Email khách hàng', '')])
+            [('email', 'Email khách hàng', row.get('customer_email', ''))])
         if values is not None:
-            self.c.send_refund_email(row['id'], values.get('email'))
-            success(self, f"Đã đưa phiếu hoàn tiền vào hàng đợi gửi tới: {values.get('email')}")
+            sent_to = self.c.send_refund_email(row['id'], values.get('email'))
+            success(self, f"Đã đưa phiếu hoàn tiền vào hàng đợi gửi tới: {sent_to}")
 
     def _refund_deposit(self):
         """Hoàn cọc trực tiếp từ dòng cọc đã chọn."""
         row = self._chosen()
-        values = form_dialog(self, f"Hoàn cọc đơn #{row['code']}",
-            [('amount', 'Số tiền hoàn lại (VND)', row['amount'].replace(' VND', '').replace(',', '')),
-             ('method', 'Hình thức hoàn', 'bank_transfer', ['bank_transfer', 'cash', 'card_manual']),
-             ('reason', 'Lý do hoàn cọc', 'Khách hủy đơn / Hoàn cọc')])
-        if values is not None:
-            # Tìm booking_id từ mã đơn
+        b_id = row.get('booking_id')
+        if not b_id:
             bookings = [b for b in self.c.table('bookings') if b['code'] == row['code']]
             if not bookings:
                 raise ValueError('Không tìm thấy đơn tương ứng.')
-            self.c.record_refund(bookings[0]['id'], values['amount'], values['method'], values['reason'])
+            b_id = bookings[0]['id']
+        suggest = self.c.suggest_refund(b_id)
+        limit = suggest['refundable_limit']
+        if limit <= 0:
+            raise ValueError('Đơn này không còn số dư khả dụng để hoàn cọc.')
+        values = form_dialog(self, f"Hoàn cọc đơn #{row['code']}",
+            [('policy', 'Quy định áp dụng', suggest['policy']),
+             ('amount', f"Số tiền hoàn lại (Tối đa {limit:,.0f} VND)", str(int(suggest['suggested_amount']))),
+             ('method', 'Hình thức hoàn', 'bank_transfer', ['bank_transfer', 'cash', 'card_manual']),
+             ('reason', 'Lý do hoàn cọc', 'Khách hủy đơn / Hoàn cọc')])
+        if values is not None:
+            if not messagebox.askyesno('Xác nhận hoàn tiền', 'Chỉ ghi nhận khi tiền đã thực sự được hoàn cho khách. Bạn xác nhận?', parent=self):
+                return
+            self.c.record_refund(b_id, values['amount'], values['method'], values['reason'], deposit_id=row['id'])
             self._done('Đã ghi nhận hoàn cọc cho khách hàng.')
 
     def _refund_invoice(self):

@@ -3,11 +3,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from sqlalchemy import select
+from hotel.models.common import hotel_local_time
 from hotel.models.entities import (AuditLog, Booking, BookingDeposit, Customer,
                                    HotelService, Invoice, Payment, Refund, Room,
                                    RoomType, User)
 from hotel.repositories.catalog import HotelRepository
-from hotel.services import business, catalog, chatbot, pdf_service
+from hotel.services import business, catalog, chatbot, finance_mailer, pdf_service
 from hotel.services.security import verify_password
 from hotel.controllers.utils import vnd
 from hotel.models.n1_core import Employee
@@ -102,9 +103,12 @@ class CatalogControllerMixin:
                     dep_total = sum((d.amount for d in b.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0')) if b and getattr(b, 'deposits', None) else Decimal('0')
                     paid_total = x.total_amount - due
                     status = 'Đã thanh toán đủ' if due == 0 else f'Còn thiếu {vnd(due)}'
+                    customer_email = (snapshots[x.id].email if x.id in snapshots and snapshots[x.id].email
+                                      else (finance_mailer.resolve_customer_email(b) if b else ''))
                     rows.append({
                         'id': x.id, 'code': b.code if b else '-',
                         'customer': (snapshots[x.id].full_name if x.id in snapshots else (b.customer.full_name if b and b.customer else '-')),
+                        'customer_email': customer_email,
                         'room': vnd(x.room_amount), 'services': vnd(x.services_amount),
                         'discount': vnd(x.discount_amount),
                         'deposit': vnd(dep_total),
@@ -114,20 +118,24 @@ class CatalogControllerMixin:
                 return rows
             if kind == 'deposits':
                 deposits = db.scalars(select(BookingDeposit).order_by(BookingDeposit.id.desc())).all()
-                return [{'id': d.id, 'code': d.booking.code if d.booking else '-',
+                return [{'id': d.id, 'booking_id': d.booking_id,
+                         'code': d.booking.code if d.booking else '-',
                          'customer': d.booking.customer.full_name if d.booking and d.booking.customer else '-',
-                         'room': d.booking.room.number if d.booking and d.booking.room else '-',
+                         'customer_email': finance_mailer.resolve_customer_email(d.booking) if d.booking else '',
+                         'room': business.assigned_room_numbers(d.booking) if d.booking else '-',
                          'amount': vnd(d.amount), 'method': d.method, 'reference': d.reference,
                          'status': 'Đã nhận' if d.status == 'paid' else 'Đã cấn trừ' if d.status == 'applied' else 'Đã hoàn cọc' if d.status == 'refunded' else d.status,
-                         'date': d.created_at.strftime('%Y-%m-%d %H:%M')}
+                         'date': hotel_local_time(d.created_at).strftime('%Y-%m-%d %H:%M')}
                         for d in deposits]
             if kind == 'refunds':
                 refunds = db.scalars(select(Refund).order_by(Refund.id.desc())).all()
-                return [{'id': r.id, 'code': r.booking.code if r.booking else '-',
+                return [{'id': r.id, 'booking_id': r.booking_id,
+                         'code': r.booking.code if r.booking else '-',
                          'customer': r.booking.customer.full_name if r.booking and r.booking.customer else '-',
+                         'customer_email': finance_mailer.resolve_customer_email(r.booking) if r.booking else '',
                          'amount': vnd(r.amount), 'method': r.method, 'reason': r.reason,
                          'status': 'Đã hoàn tất' if r.status == 'completed' else r.status,
-                         'date': r.created_at.strftime('%Y-%m-%d %H:%M')}
+                         'date': hotel_local_time(r.created_at).strftime('%Y-%m-%d %H:%M')}
                         for r in refunds]
             if kind == 'users':
                 users = repo.users()

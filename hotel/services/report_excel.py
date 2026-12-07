@@ -7,6 +7,13 @@ def export_report(rep, path):
     wb=Workbook(); ws=wb.active; ws.title='Tổng quan'
     ws.append(['Chỉ số','Giá trị']); ws.append(['Từ ngày',str(rep['date_from'])]);ws.append(['Đến ngày',str(rep['date_to'])])
     for label,key in [('Thu thanh toán','payments_total'),('Thu đặt cọc','deposits_total'),('Hoàn tiền','refunds_total'),('Thực thu thuần','net_revenue'),('Giá trị hóa đơn','total_invoice_amount'),('Còn phải thu (hóa đơn trong kỳ)','total_due')]:ws.append([label,rep[key]])
+    ops=rep.get('operations',{})
+    if ops:
+        ws.append(['',''])
+        for label,key in [('Đơn tạo mới','total_bookings'),('Đơn đã hủy','cancelled_bookings'),('Tỷ lệ hủy (%)','cancellation_rate'),('Lượt check-in','checkins_count'),('Lượt check-out','checkouts_count'),('Khách mới','new_customers'),('Khách quay lại','returning_customers')]:
+            ws.append([label,ops.get(key,0)])
+    for svc in rep.get('top_services',[]):
+        ws.append([f"Dịch vụ: {svc['name']} (SL: {svc['quantity']})",svc['amount']])
     tx=wb.create_sheet('Giao dịch');keys=['id','type','code','customer','amount','method','date','reference'];tx.append(['Mã GD','Loại','Mã đơn','Khách','Số tiền','Hình thức','Thời gian','Ghi chú'])
     for row in rep['transactions']:tx.append([row.get(k,'') for k in keys])
     methods=wb.create_sheet('Phương thức');methods.append(['Hình thức','Thanh toán','Đặt cọc','Hoàn tiền','Thực thu thuần'])

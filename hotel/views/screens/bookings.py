@@ -271,8 +271,12 @@ class BookingsScreenMixin:
 
     def _booking_deposit(self):
         row = self._chosen()
+        try:
+            default_amount = str(int(self.c.suggested_deposit(row['id'])))
+        except Exception:
+            default_amount = ''
         values = form_dialog(self, f"Thu tiền đặt cọc đơn #{row['code']} (Phòng {row['room']})",
-            [('amount', 'Số tiền đặt cọc (VND)', ''),
+            [('amount', 'Số tiền đặt cọc (VND)', default_amount),
              ('method', 'Phương thức thu', 'cash', ['cash', 'bank_transfer', 'card_manual']),
              ('reference', 'Mã tham chiếu / Số tài khoản', ''),
              ('notes', 'Ghi chú', '')])

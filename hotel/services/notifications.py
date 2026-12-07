@@ -43,6 +43,7 @@ STATUS={'pending':('Yêu cầu đặt phòng','Đã tiếp nhận yêu cầu; đ
 
 def _after_flush(db, _ctx):
     conn=db.connection()
+    new_deposit_bookings={obj.booking_id for obj in db.new if isinstance(obj,BookingDeposit)}
     for obj in list(db.new)+list(db.dirty):
         new=obj in db.new; state=inspect(obj)
         key=uuid4().hex
@@ -51,7 +52,8 @@ def _after_flush(db, _ctx):
                 title,body=STATUS.get(obj.status,('Cập nhật đặt phòng',f'Trạng thái: {obj.status}'))
                 if obj.status in ('pending','confirmed'):
                     body+=f' Ngày nhận {obj.checkin_date:%d/%m/%Y}, ngày trả {obj.checkout_date:%d/%m/%Y}.'
-                _emit(conn,_booking_info(conn,obj.id),key,title,body)
+                send_mail=not (obj.status=='confirmed' and obj.id in new_deposit_bookings)
+                _emit(conn,_booking_info(conn,obj.id),key,title,body,email=send_mail)
             elif state.attrs.checkin_date.history.has_changes() or state.attrs.checkout_date.history.has_changes():
                 _emit(conn,_booking_info(conn,obj.id),key,'Thay đổi lịch lưu trú',f'Lịch mới: {obj.checkin_date:%d/%m/%Y} – {obj.checkout_date:%d/%m/%Y}.')
         elif isinstance(obj,BookingPaymentRequest) and (new or state.attrs.status.history.has_changes()):
@@ -59,7 +61,7 @@ def _after_flush(db, _ctx):
                 _emit(conn,_booking_info(conn,obj.booking_id),key,'Thanh toán chờ đối soát','Có yêu cầu thanh toán cần kiểm tra.',customer=False,email=False)
             elif obj.status in ('verified','late_received','rejected'):
                 msg={'verified':'Khoản thanh toán đã được xác nhận.','late_received':'Đã ghi nhận tiền đến muộn; vui lòng liên hệ lễ tân để xử lý.','rejected':'Yêu cầu thanh toán chưa được chấp nhận. Vui lòng kiểm tra lại.'}[obj.status]
-                _emit(conn,_booking_info(conn,obj.booking_id),key,'Cập nhật thanh toán',msg)
+                _emit(conn,_booking_info(conn,obj.booking_id),key,'Cập nhật thanh toán',msg,email=(obj.status!='verified'))
         elif isinstance(obj,ServiceOrder) and (new or state.attrs.status.history.has_changes()):
             label={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','completed':'Đã hoàn thành','cancelled':'Đã hủy'}.get(obj.status,obj.status)
             _emit(conn,_booking_info(conn,obj.booking_id),key,'Cập nhật dịch vụ',f'{obj.service_name} × {obj.quantity}: {label}.')

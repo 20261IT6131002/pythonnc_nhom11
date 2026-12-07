@@ -12,7 +12,7 @@ from hotel.views.customer.profile import CustomerProfileMixin
 import tkinter as tk
 from datetime import date, timedelta
 from hotel.models.common import hotel_today
-from tkinter import ttk
+from tkinter import ttk, filedialog
 
 from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT,
                                 INK, MUTED, NAVY, WHITE, brand, hotel_art,
@@ -186,6 +186,32 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
             error(self, exc)
         solid_button(section, 'Liên kết lịch sử đặt phòng tại quầy',
                      self.request_old_history, light=True).pack(anchor='w', pady=(12, 20))
+        text(section, 'HÓA ĐƠN CỦA TÔI', 13, NAVY, WHITE, 'bold').pack(
+            anchor='w', pady=(10, 8))
+        try:
+            invoices = self.c.own_invoices()
+            for inv in invoices[:20]:
+                inv_line = tk.Frame(section, bg=WHITE)
+                inv_line.pack(fill='x', pady=3)
+                text(inv_line, f"{inv['code']} · Phòng {inv['room']} · Tổng {inv['total']} · "
+                     f"{inv['status']}", 10, INK, WHITE).pack(side='left', anchor='w')
+                def download_own_invoice(inv_id=inv['id'], code=inv['code']):
+                    try:
+                        path = filedialog.asksaveasfilename(
+                            parent=self, defaultextension='.pdf',
+                            initialfile=f'hoa_don_{code}.pdf',
+                            filetypes=[('PDF', '*.pdf')])
+                        if path:
+                            self.c.export_invoice(inv_id, path)
+                            success(self, 'Đã tải hóa đơn PDF:\n' + path)
+                    except Exception as exc:
+                        error(self, exc)
+                solid_button(inv_line, 'Tải hóa đơn PDF ↗', download_own_invoice, light=True).pack(side='right')
+            if not invoices:
+                text(section, 'Chưa có hóa đơn nào được lập cho tài khoản của bạn.',
+                     10, MUTED, WHITE).pack(anchor='w', pady=(0, 8))
+        except Exception as exc:
+            error(self, exc)
         text(section, 'BẢO MẬT TÀI KHOẢN', 13, NAVY, WHITE, 'bold').pack(
             anchor='w', pady=(10, 8))
         text(section, 'Để bảo vệ tài khoản, bạn có thể đổi mật khẩu hiện tại '

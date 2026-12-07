@@ -5,7 +5,7 @@ from sqlalchemy import select
 from hotel.models.entities import (Booking, Room, BookingPaymentRequest, BookingDeposit,
                                   SystemSetting, User)
 from hotel.models.common import utc_now
-from hotel.services import business
+from hotel.services import business, vnpay
 
 
 def create_request(db, booking, discount):
@@ -13,7 +13,7 @@ def create_request(db, booking, discount):
     settings = {k: db.get(SystemSetting, k) for k in ('bank_name','bank_account','bank_holder')}
     values = {k: s.value if s else '' for k, s in settings.items()}
     row = BookingPaymentRequest(booking_id=booking.id, room_amount=total,
-                                discount=discount, amount=total-discount, **values)
+                                discount=discount, amount=total-discount, method='vnpay', **values)
     if row.amount == 0:
         row.status = 'verified'
         row.verified_at = utc_now()
@@ -48,7 +48,8 @@ def snapshot(booking, row):
             'seconds': seconds, 'method': row.method, 'reference': row.reference,
             'bank_name': row.bank_name, 'bank_account': row.bank_account, 'bank_holder': row.bank_holder,
             'review_note': row.review_note, 'deposit_id': row.deposit_id,
-            'submitted': row.status == 'submitted'}
+            'submitted': row.status == 'submitted',
+            'vnpay_configured': vnpay.is_configured()}
 
 
 def lock(db, booking_id):
@@ -68,24 +69,131 @@ def lock(db, booking_id):
 
 
 def submit(db, b, row, method, reference, actor):
-    late_report = state(b,row)=='expired' and row.status in ('awaiting','rejected') and method=='bank_transfer'
-    if (state(b, row) not in ('awaiting','rejected') and not late_report) or b.status != 'pending':
-        raise ValueError('Đơn không còn chờ thanh toán hoặc đã gửi yêu cầu đối soát.')
-    if method not in ('bank_transfer','cash'):
-        raise ValueError('Phương thức không hợp lệ.')
-    reference = str(reference).strip().upper()
-    if method == 'bank_transfer':
-        if not all((row.bank_name, row.bank_account, row.bank_holder)):
-            raise ValueError('Khách sạn chưa cấu hình tài khoản chuyển khoản. Vui lòng liên hệ lễ tân.')
-        if not 3 <= len(reference) <= 100:
-            raise ValueError('Nhập mã giao dịch thực tế (3–100 ký tự).')
-    else:
-        reference = ''
-    row.method, row.reference, row.status = method, reference, 'submitted'
-    row.submitted_at, row.review_note = utc_now(), ''
-    business.log_event(db, actor, 'booking.payment.submit', b.code)
+    raise ValueError('Đặt phòng online chỉ hỗ trợ thanh toán trực tuyến qua VNPay; không hỗ trợ thanh toán trực tiếp tại quầy hoặc chuyển khoản thủ công.')
+
+
+def _resolve_recorder_id(db, booking, actor):
+    if actor:
+        return int(actor)
+    if booking.customer and booking.customer.user_id:
+        return int(booking.customer.user_id)
+    staff = db.scalar(
+        select(User.id).where(User.role.in_(('admin', 'receptionist')), User.active.is_(True))
+        .order_by(User.id).limit(1)
+    )
+    if not staff:
+        raise ValueError('Không tìm thấy tài khoản quản trị để ghi nhận giao dịch VNPay.')
+    return int(staff)
+
+
+def prepare_vnpay(db, b, row, return_url, actor=None):
+    if state(b, row) not in ('awaiting', 'rejected') or b.status != 'pending':
+        raise ValueError('Đơn không còn chờ thanh toán hoặc đã hết hạn.')
+    expire_at = b.created_at + timedelta(minutes=business.BOOKING_HOLD_MINUTES)
+    url, txn_ref = vnpay.build_payment_url(b.code, row.amount, return_url, expire_at_utc=expire_at)
+    row.method = 'vnpay'
+    row.reference = txn_ref
+    row.submitted_at = utc_now()
+    row.review_note = ''
+    business.log_event(db, actor, 'booking.payment.vnpay_init', f'{b.code}: {txn_ref}')
     db.commit()
-    return snapshot(b,row)
+    return {'url': url, 'txn_ref': txn_ref, 'snapshot': snapshot(b, row)}
+
+
+def confirm_vnpay(db, b, row, params, actor=None):
+    verified = vnpay.verify_return_params(params)
+    txn_ref = verified['txn_ref']
+    if txn_ref != b.code and not txn_ref.startswith(f'{b.code}-'):
+        raise ValueError('Mã đơn giao dịch VNPay không khớp đơn đặt phòng.')
+
+    txn_no = verified['transaction_no']
+    if row.status == 'verified':
+        if verified['success'] and txn_no and row.verified_reference == f'vnpay:{txn_no}':
+            return snapshot(b, row)
+        raise ValueError('Đơn đặt phòng đã được xác nhận thanh toán trước đó.')
+
+    if not verified['success']:
+        if state(b, row) in ('awaiting', 'rejected') and b.status == 'pending':
+            row.status = 'rejected'
+            row.method = 'vnpay'
+            row.review_note = f"VNPay ({verified['response_code']}): {verified['message']}"[:500]
+            business.log_event(db, actor, 'booking.payment.vnpay_failed', f"{b.code}: {verified['response_code']}")
+            db.commit()
+        return snapshot(b, row)
+
+    if verified['amount'] != row.amount:
+        raise ValueError('Số tiền VNPay trả về không khớp số tiền cần thanh toán.')
+    if not txn_no or len(txn_no) > 100:
+        raise ValueError('Thiếu mã giao dịch VNPay (vnp_TransactionNo).')
+
+    key = f'vnpay:{txn_no}'
+    if (
+        db.scalar(select(BookingPaymentRequest.booking_id).where(BookingPaymentRequest.verified_reference == key)) is not None
+        or db.scalar(select(BookingDeposit.id).where(BookingDeposit.method == 'vnpay', BookingDeposit.reference == txn_no)) is not None
+    ):
+        raise ValueError('Mã giao dịch VNPay đã được ghi nhận.')
+
+    recorder_id = _resolve_recorder_id(db, b, actor)
+    bank_label = verified['bank_code'] or 'Sandbox'
+    is_expired_or_inactive = state(b, row) == 'expired' or b.status != 'pending'
+    has_conflict = any(
+        (
+            (room := db.get(Room, rid)) is None
+            or not room.active
+            or db.scalar(
+                business.conflicting_query(rid, b.checkin_date, b.checkout_date)
+                .where(Booking.id != b.id).limit(1)
+            ) is not None
+        )
+        for rid in business.assigned_room_ids(b)
+    )
+    if is_expired_or_inactive or has_conflict:
+        dep = BookingDeposit(
+            booking_id=b.id,
+            amount=verified['amount'],
+            method='vnpay',
+            reference=txn_no,
+            status='paid',
+            recorded_by=recorder_id,
+            notes=f'VNPay ({bank_label}) trả về sau khi hết hạn giữ chỗ; cần hoàn tiền',
+        )
+        db.add(dep)
+        db.flush()
+        if b.status == 'pending':
+            b.status = 'cancelled'
+        row.status = 'late_received'
+        row.method = 'vnpay'
+        row.reference = txn_no
+        row.verified_reference = key
+        row.verified_at = utc_now()
+        row.deposit_id = dep.id
+        row.review_note = 'Thanh toán VNPay đến muộn sau khi hết hạn giữ chỗ; vui lòng liên hệ lễ tân để hoàn tiền.'
+        business.log_event(db, actor, 'booking.payment.vnpay_late', f'{b.code}: {txn_no}')
+        db.commit()
+        return snapshot(b, row)
+
+    from hotel.services import finance
+    deposit = finance.record_deposit(
+        db,
+        b,
+        row.amount,
+        'vnpay',
+        txn_no,
+        recorder_id,
+        f'Thanh toán trước tiền phòng qua VNPay ({bank_label})',
+        online_verification=True,
+        commit=False,
+    )
+    row.status = 'verified'
+    row.method = 'vnpay'
+    row.reference = txn_no
+    row.verified_reference = key
+    row.verified_at = utc_now()
+    row.deposit_id = deposit.id
+    row.review_note = ''
+    business.log_event(db, actor, 'booking.payment.vnpay_verified', f'{b.code}: {txn_no}')
+    db.commit()
+    return snapshot(b, row)
 
 
 def review(db, b, row, actor, approve, received_amount=None, verified_reference='', note=''):
