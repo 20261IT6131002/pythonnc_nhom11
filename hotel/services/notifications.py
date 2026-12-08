@@ -73,7 +73,10 @@ def _after_flush(db, _ctx):
             _emit(conn,_booking_info(conn,bid),key,title,f'Số tiền: {obj.amount:,.0f}đ.',email=False)
 
 def install(factory):
-    if not event.contains(factory,'after_flush',_after_flush): event.listen(factory,'after_flush',_after_flush)
+    if getattr(factory, '_notices_installed', False):
+        return
+    event.listen(factory, 'after_flush', _after_flush)
+    setattr(factory, '_notices_installed', True)
 
 def enqueue(db, recipient, subject, body, attachment=None, filename=None):
     """For an already committed financial transaction / explicit document send."""
