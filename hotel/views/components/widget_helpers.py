@@ -5,6 +5,19 @@ import calendar
 from datetime import date, timedelta
 from hotel.models.common import hotel_today
 from tkinter import messagebox, ttk
+from hotel.views import operations_theme
+
+
+_CUSTOMER_ROW_BACKGROUNDS = {
+    'alt': '#edf4fb', 'pending': '#fff8e9', 'confirmed': '#eaf7ed', 'checked_in': '#eaf1fc',
+    'checked_out': '#ecf8f0', 'cancelled': '#f9ebed', 'expired': '#f3eeee', 'no_show': '#f9ebed',
+}
+_STAFF_ROW_BACKGROUNDS = {
+    'alt': operations_theme.PANEL_TINT, 'pending': operations_theme.WARNING_TINT,
+    'confirmed': operations_theme.SUCCESS_TINT, 'checked_in': operations_theme.BACKGROUND,
+    'checked_out': operations_theme.SUCCESS_TINT, 'completed': operations_theme.SUCCESS_TINT,
+    'cancelled': operations_theme.DANGER_TINT, 'expired': '#f0f3f6', 'no_show': operations_theme.DANGER_TINT,
+}
 
 
 def _read_date(value):
@@ -65,9 +78,10 @@ def date_entry(parent, variable, width=16, *, min_date=None, on_select=None, fie
         title.pack(side='left', fill='x', expand=True)
         grid = ttk.Frame(panel)
         grid.pack()
-        style = ttk.Style(popup)
-        style.map('CalendarDay.TButton', foreground=[('disabled', '#a6adb5')],
-                  background=[('disabled', '#eef0f3')])
+        if not operations_theme.is_staff_theme(popup):
+            style = ttk.Style(popup)
+            style.map('CalendarDay.TButton', foreground=[('disabled', '#a6adb5')],
+                      background=[('disabled', '#eef0f3')])
 
         def close():
             popup.destroy()
@@ -155,17 +169,19 @@ def center_dialog(dialog, width=0, height=0):
     dialog.geometry(f'{w}x{h}+{(screen_w-w)//2}+{(screen_h-h)//2-12}')
 
 
-def form_dialog(parent, title, fields, *, locked_fields=()):
+def form_dialog(parent, title, fields, *, locked_fields=(), validate_fields=None, submit_label='Lưu'):
     """fields: (key, label, initial, choices or None, secret optional)."""
+    staff = operations_theme.is_staff_theme(parent)
     dialog = tk.Toplevel(parent)
     dialog.title(title)
     dialog.transient(parent.winfo_toplevel())
     dialog.resizable(False, False)
-    dialog.configure(background='#f5f8fb')
+    dialog.configure(background=operations_theme.BACKGROUND if staff else '#f5f8fb')
     panel = ttk.Frame(dialog, padding=22)
     panel.pack(fill='both', expand=True)
-    ttk.Label(panel, text=title, style='FormTitle.TLabel').grid(
-        row=0, column=0, columnspan=2, pady=(0, 16), sticky='w')
+    ttk.Label(panel, text=title, style='DialogTitle.TLabel' if staff else 'FormTitle.TLabel',
+              padding=(12, 8) if staff else 0).grid(
+        row=0, column=0, columnspan=2, pady=(0, 16), sticky='ew' if staff else 'w')
     vars_ = {field[0]: tk.StringVar(value=str(field[2])) for field in fields}
     first = None
     for i, field in enumerate(fields, 1):
@@ -204,6 +220,12 @@ def form_dialog(parent, title, fields, *, locked_fields=()):
                 label = {'checkin': 'Ngày nhận phòng', 'checkout': 'Ngày trả phòng', 'scheduled_date': 'Ngày hẹn'}[key]
                 messagebox.showwarning('GrandStay', f'{label} phải từ {lower:%d/%m/%Y} trở đi.', parent=dialog)
                 return
+        if validate_fields is not None:
+            try:
+                validate_fields(values)
+            except ValueError as exc:
+                messagebox.showwarning('GrandStay', str(exc), parent=dialog)
+                return
         dialog.result = values
         dialog.destroy()
 
@@ -213,7 +235,7 @@ def form_dialog(parent, title, fields, *, locked_fields=()):
     bar = ttk.Frame(panel)
     bar.grid(row=len(fields) + 1, column=0, columnspan=2, pady=(16, 0), sticky='e')
     ttk.Button(bar, text='Hủy', command=cancel).pack(side='left', padx=6)
-    ttk.Button(bar, text='Lưu', command=submit, style='Accent.TButton').pack(side='left')
+    ttk.Button(bar, text=submit_label, command=submit, style='Accent.TButton').pack(side='left')
     dialog.bind('<Return>', submit)
     dialog.bind('<Escape>', cancel)
     dialog.protocol('WM_DELETE_WINDOW', cancel)
@@ -238,24 +260,18 @@ def add_tree(parent, columns, rows, height=17, row_key='id'):
     xscroll.grid(row=1, column=0, sticky='ew')
     wrapper.columnconfigure(0, weight=1)
     wrapper.rowconfigure(0, weight=1)
+    backgrounds = _STAFF_ROW_BACKGROUNDS if operations_theme.is_staff_theme(parent) else _CUSTOMER_ROW_BACKGROUNDS
     for key, label, width in columns:
         tree.heading(key, text=label)
         tree.column(key, width=width, minwidth=min(width, 80), stretch=key in ('customer','name','description','details'), anchor='w')
     for index, row in enumerate(rows):
         iid = str(row.get(row_key, index))
         status = row.get('status')
-        tag = status if status in {'pending', 'confirmed', 'checked_in', 'checked_out',
-                                   'cancelled', 'expired', 'no_show'} else ('alt' if index % 2 else 'normal')
+        tag = status if status in backgrounds else ('alt' if index % 2 else 'normal')
         tree.insert('', 'end', iid=iid, values=[pretty(row.get(c[0], '')) for c in columns],
                     tags=(tag,))
-    tree.tag_configure('alt', background='#edf4fb')
-    tree.tag_configure('pending', background='#fff8e9')
-    tree.tag_configure('confirmed', background='#eaf7ed')
-    tree.tag_configure('checked_in', background='#eaf1fc')
-    tree.tag_configure('checked_out', background='#ecf8f0')
-    tree.tag_configure('cancelled', background='#f9ebed')
-    tree.tag_configure('expired', background='#f3eeee')
-    tree.tag_configure('no_show', background='#f9ebed')
+    for tag, background in backgrounds.items():
+        tree.tag_configure(tag, background=background)
     return tree
 
 

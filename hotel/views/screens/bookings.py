@@ -1,10 +1,12 @@
 from __future__ import annotations
 import tkinter as tk
 from datetime import date, timedelta
+from tkinter import messagebox, ttk
 from hotel.models.common import hotel_today
-from tkinter import ttk, filedialog, messagebox
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, booking_date_entry, refresh_booking_dates, error, form_dialog, success)
+from hotel.views.operations_theme import ACCENT, BACKGROUND, EDGE, INK, MUTED, NAVY, PANEL_TINT, WHITE, text
+from hotel.views.components.widget_helpers import (
+    add_tree, booking_date_entry, choice_id, date_entry, error, form_dialog, refresh_booking_dates,
+)
 
 
 class BookingsScreenMixin:
@@ -57,8 +59,7 @@ class BookingsScreenMixin:
         for child in self.body.winfo_children():
             child.destroy()
         self.tree, self.rows = None, []
-        text(self.body, 'TÌM PHÒNG TRỐNG', 9, '#a68255', BACKGROUND, 'bold').pack(anchor='w')
-        text(self.body, 'Chọn phòng phù hợp cho khách', 23, NAVY, BACKGROUND, 'bold').pack(anchor='w', pady=(6, 8))
+        text(self.body, 'Tìm phòng trống', 23, NAVY, BACKGROUND, 'bold').pack(anchor='w', pady=(0, 6))
         text(self.body, 'Danh sách được kiểm tra theo toàn bộ khoảng ngày và số khách; phòng đang được giữ hoặc đã xác nhận sẽ không hiện.',
              10, MUTED, BACKGROUND, wraplength=1000).pack(anchor='w', pady=(0, 16))
         filters = tk.Frame(self.body, bg=WHITE, padx=16, pady=14,
@@ -69,35 +70,59 @@ class BookingsScreenMixin:
                            (str(today + timedelta(days=1)), str(today + timedelta(days=3)), '2'))
         start, end, guests = (tk.StringVar(value=str(value)) for value in defaults)
         refresh_booking_dates(start, end)
-        for label, var, width in [('Ngày nhận (YYYY-MM-DD)', start, 16),
-                                  ('Ngày trả (YYYY-MM-DD)', end, 16), ('Số khách', guests, 7)]:
+        for column, (label, var, width) in enumerate([
+                ('Ngày nhận phòng', start, 13), ('Ngày trả phòng', end, 13), ('Số khách', guests, 7)]):
             cell = tk.Frame(filters, bg=WHITE)
-            cell.pack(side='left', padx=(0, 14))
+            cell.grid(row=0, column=column, sticky='ew', padx=(0, 12), pady=(0, 10))
             ttk.Label(cell, text=label).pack(anchor='w', pady=(0, 5))
             if var in (start, end):
-                booking_date_entry(cell, var, start, end, width).pack()
+                booking_date_entry(cell, var, start, end, width).pack(fill='x')
             else:
-                ttk.Entry(cell, textvariable=var, width=width).pack(ipady=5)
+                ttk.Entry(cell, textvariable=var, width=width).pack(fill='x')
         type_choices = ['Tất cả loại phòng'] + [label for _, label in self.c.choices('types')]
         amenity_choices = ['Tất cả tiện nghi'] + [f"{item['id']} - {item['name']}"
                                                   for item in self.c.amenity_options()]
         room_type = tk.StringVar(value=type_choices[0])
         amenity = tk.StringVar(value=amenity_choices[0])
         min_price, max_price = tk.StringVar(), tk.StringVar()
-        for label, var, options in [('Loại phòng', room_type, type_choices),
-                                    ('Tiện nghi', amenity, amenity_choices)]:
+        for grid_row, column, label, var, options in [
+                (0, 3, 'Loại phòng', room_type, type_choices), (1, 0, 'Tiện nghi', amenity, amenity_choices)]:
             cell = tk.Frame(filters, bg=WHITE)
-            cell.pack(side='left', padx=(0, 14))
+            cell.grid(row=grid_row, column=column, sticky='ew', padx=(0, 12), pady=(0, 10))
             ttk.Label(cell, text=label).pack(anchor='w', pady=(0, 5))
             ttk.Combobox(cell, textvariable=var, values=options, state='readonly',
-                         width=20).pack(ipady=4)
-        for label, var in [('Giá từ', min_price), ('Giá đến', max_price)]:
+                         width=16).pack(fill='x')
+        for column, (label, var) in enumerate([('Giá từ', min_price), ('Giá đến', max_price)], 1):
             cell = tk.Frame(filters, bg=WHITE)
-            cell.pack(side='left', padx=(0, 12))
+            cell.grid(row=1, column=column, sticky='ew', padx=(0, 12), pady=(0, 10))
             ttk.Label(cell, text=label).pack(anchor='w', pady=(0, 5))
-            ttk.Entry(cell, textvariable=var, width=13).pack(ipady=5)
-        results = tk.Frame(self.body, bg=BACKGROUND)
-        results.pack(fill='both', expand=True, pady=(15, 0))
+            ttk.Entry(cell, textvariable=var, width=12).pack(fill='x')
+        filters.columnconfigure((0, 1, 3), weight=1)
+
+        result_panel = tk.Frame(self.body, bg=BACKGROUND)
+        result_panel.pack(fill='both', expand=True, pady=(10, 0))
+        canvas = tk.Canvas(result_panel, bg=BACKGROUND, highlightthickness=0, yscrollincrement=24)
+        scrollbar = ttk.Scrollbar(result_panel, command=canvas.yview)
+        scrollbar.pack(side='right', fill='y')
+        canvas.pack(side='left', fill='both', expand=True)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        results = tk.Frame(canvas, bg=BACKGROUND)
+        results_window = canvas.create_window((0, 0), window=results, anchor='nw')
+        results.bind('<Configure>', lambda _: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(results_window, width=event.width))
+        results.columnconfigure((0, 1), weight=1, uniform='room-cards')
+
+        def wheel(event):
+            up = getattr(event, 'num', None) == 4 or getattr(event, 'delta', 0) > 0
+            canvas.yview_scroll(-2 if up else 2, 'units')
+
+        def bind_scroll(widget):
+            for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+                widget.bind(event, wheel, add='+')
+            for child in widget.winfo_children():
+                bind_scroll(child)
+
+        bind_scroll(canvas)
         selected_room_ids = set()
         multi_button = None
 
@@ -111,7 +136,8 @@ class BookingsScreenMixin:
             for child in results.winfo_children():
                 child.destroy()
             selected_room_ids.clear()
-            multi_button.configure(state='disabled')
+            multi_button.configure(state='disabled', text='Tạo một đơn gồm 0 phòng')
+            canvas.yview_moveto(0)
             self._staff_booking_search = (start.get().strip(), end.get().strip(), guests.get().strip())
             try:
                 type_id = choice_id(room_type.get()) if room_type.get() != type_choices[0] else None
@@ -120,22 +146,23 @@ class BookingsScreenMixin:
                     room_type_id=type_id, amenity_id=amenity_id,
                     min_price=min_price.get(), max_price=max_price.get())
                 if not rooms:
-                    text(results, 'Không có phòng trống phù hợp trong khoảng thời gian này.',
-                         12, MUTED, BACKGROUND).pack(anchor='w', padx=10, pady=20)
+                    empty = text(results, 'Không có phòng trống phù hợp trong khoảng thời gian này.',
+                                 11, MUTED, BACKGROUND)
+                    empty.grid(row=0, column=0, columnspan=2, sticky='w', padx=10, pady=20)
+                    bind_scroll(empty)
                     return
                 for index, room in enumerate(rooms):
                     card = tk.Frame(results, bg=WHITE, highlightbackground=EDGE,
                                     highlightthickness=1, padx=14, pady=14)
-                    card.grid(row=index // 3, column=index % 3, sticky='nsew', padx=7, pady=7)
-                    results.grid_columnconfigure(index % 3, weight=1, uniform='staffroom')
-                    picture = tk.Frame(card, bg='#eaf0f5', height=155)
+                    card.grid(row=index // 2, column=index % 2, sticky='nsew', padx=6, pady=6)
+                    picture = tk.Frame(card, bg=PANEL_TINT, height=138)
                     picture.pack(fill='x', pady=(0, 11))
                     picture.pack_propagate(False)
-                    self._room_photo(picture, room.get('image_path'), 310, 150)
+                    self._room_photo(picture, room.get('image_path'), 310, 135)
                     text(card, f"{room['type']} · Phòng {room['number']}", 14,
                          NAVY, WHITE, 'bold').pack(anchor='w')
                     text(card, f"Tầng {room['floor']} · {room['area_sqm']} m² · Tối đa {room['capacity']} khách",
-                         9, GOLD, WHITE, 'bold').pack(anchor='w', pady=(5, 3))
+                         9, ACCENT, WHITE, 'bold').pack(anchor='w', pady=(5, 3))
                     text(card, room.get('description') or 'Chưa có mô tả.', 9,
                          MUTED, WHITE, wraplength=300, justify='left').pack(anchor='w', pady=(0, 8))
                     text(card, 'Tiện nghi: ' + (', '.join(room.get('amenities', [])) or 'Chưa khai báo'),
@@ -155,11 +182,12 @@ class BookingsScreenMixin:
                     ttk.Button(card, text='Chọn phòng này',
                                command=lambda rid=room['id']: self._book(rid),
                                style='Accent.TButton').pack(anchor='e')
+                    bind_scroll(card)
             except Exception as exc:
                 error(self, exc)
 
         controls = ttk.Frame(filters)
-        controls.pack(side='left', padx=(8, 0), pady=(17, 0))
+        controls.grid(row=2, column=0, columnspan=4, sticky='ew', pady=(2, 0))
         ttk.Button(controls, text='Tìm phòng trống', command=search_rooms,
                    style='Accent.TButton').pack(side='left', padx=(0, 8))
         ttk.Button(controls, text='← Quay lại đơn đặt',
@@ -259,16 +287,6 @@ class BookingsScreenMixin:
             self.c.set_booking_status(row['id'], values['status'], enforce_schedule=True)
             self._done(f"Đơn {row['code']} đã chuyển sang {values['status']}.")
 
-    def _usage(self):
-        row = self._chosen()
-        choices = [label for _, label in self.c.choices('services')]
-        values = form_dialog(self, 'Ghi nhận dịch vụ phát sinh',
-            [('service', f"Đơn {row['code']} / Dịch vụ", choices[0] if choices else '', choices),
-             ('quantity', 'Số lượng', '1')])
-        if values is not None:
-            self.c.add_usage(row['id'], choice_id(values['service']), values['quantity'])
-            self._done('Đã ghi nhận dịch vụ cho khách đang lưu trú.')
-
     def _booking_deposit(self):
         row = self._chosen()
         try:
@@ -303,7 +321,7 @@ class BookingsScreenMixin:
             self._done(f"Đã hoàn {values['amount']} VND thành công cho đơn {row['code']} (Mã phiếu: REF-{ref_id}).")
 
     def _calendar(self):
-        top = ttk.Frame(self.body)
+        top = tk.Frame(self.body, bg=WHITE, padx=12, pady=8, highlightbackground=EDGE, highlightthickness=1)
         top.pack(fill='x')
         start = tk.StringVar(value=str(date.today()))
         days = tk.StringVar(value='7')

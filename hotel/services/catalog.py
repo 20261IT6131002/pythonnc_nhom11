@@ -1,8 +1,9 @@
 """Validation and writes for catalog, customer and staff administration."""
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from sqlalchemy import func, select
-from hotel.models.entities import Booking, Customer, HotelService, Room, RoomType, User
+from sqlalchemy import delete, func, select
+from hotel.models.entities import (Booking, Customer, HotelService, Room, RoomType,
+                                   ServiceCategoryAssignment, ServiceDetails, ServiceOrder, ServiceUsage, User)
 from hotel.models.rooms import Amenity, RoomImage, RoomRate
 from hotel.services.business import active_booking_clause, log_event, money
 from hotel.services.security import hash_password
@@ -192,7 +193,8 @@ def save_customer(db, actor_id, customer, name, phone, email='', document_no='',
     return customer.id
 
 
-def save_service(db, actor_id, service, name, price, active=True, **details):
+def save_service(db, actor_id, service, name, price, active=True, *, category_id=None, category=None, **details):
+    from hotel.services.service_categories import assign_category
     from hotel.services.service_orders import update_details
 
     if service is None:
@@ -202,11 +204,25 @@ def save_service(db, actor_id, service, name, price, active=True, **details):
     service.price = money(price)
     service.active = bool(active)
     db.flush()
+    assign_category(db, service, category_id=category_id, category_name=category)
     if details:
         update_details(db, service, details)
     log_event(db, actor_id, 'service.save', service.name)
     db.commit()
     return service.id
+
+
+def delete_service(db, actor_id, service):
+    # The caller locks the service before checking its references. New requests
+    # and direct usage also take this lock before adding a reference.
+    for model in (ServiceOrder, ServiceUsage):
+        if db.scalar(select(model.id).where(model.service_id == service.id).limit(1)) is not None:
+            raise ValueError('Dịch vụ đã có yêu cầu hoặc phát sinh chi phí. Hãy ngừng cung cấp để giữ lịch sử.')
+    db.execute(delete(ServiceCategoryAssignment).where(ServiceCategoryAssignment.service_id == service.id))
+    db.execute(delete(ServiceDetails).where(ServiceDetails.service_id == service.id))
+    db.delete(service)
+    log_event(db, actor_id, 'service.delete', service.name)
+    db.commit()
 
 
 def add_user(db, actor_id, username, name, password, role):

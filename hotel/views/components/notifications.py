@@ -1,8 +1,8 @@
 """Role-scoped notice center and admin delivery monitor."""
 import tkinter as tk
 from tkinter import ttk, messagebox
-from hotel.views.components.theme import NAVY, BACKGROUND, WHITE, FONT
-from hotel.views.components.widget_helpers import add_tree
+from hotel.views import operations_theme
+from hotel.views.components.widget_helpers import add_tree, center_dialog
 
 LABELS={'pending':'Chờ gửi','sending':'Đang gửi','sent':'Đã gửi','failed':'Gửi thất bại','skipped':'Không còn hiệu lực'}
 
@@ -10,6 +10,9 @@ def open_center(parent, controller):
     # Authorization remains in the controller, not this window.
     controller.notifications()
     dlg=tk.Toplevel(parent);dlg.title('Thông báo GrandStay');dlg.geometry('850x530');dlg.minsize(650,420);dlg.transient(parent.winfo_toplevel())
+    if operations_theme.is_staff_theme(parent):
+        dlg.configure(bg=operations_theme.BACKGROUND)
+        center_dialog(dlg, 850, 530)
     tabs=ttk.Notebook(dlg);tabs.pack(fill='both',expand=True,padx=12,pady=12)
     notice=ttk.Frame(tabs,padding=12);tabs.add(notice,text='Thông báo')
     bar=ttk.Frame(notice);bar.pack(fill='x');unread=tk.BooleanVar(value=False)

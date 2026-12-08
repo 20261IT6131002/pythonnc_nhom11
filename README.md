@@ -113,12 +113,26 @@ Các lớp View dùng *Mixin* để chia nhỏ phương thức mà vẫn giữ n
 
 ## N3 dịch vụ và chi phí theo đơn
 
+- Trong **Danh mục dịch vụ**, Admin và lễ tân đều có thể tìm loại rồi nhấp đúp để xem
+  bảng riêng của loại đó. Admin quản lý từng dịch vụ với đơn giá và đơn vị tính riêng.
+  Ví dụ loại **Ăn uống** có **Cơm gà** và
+  **Bún bò**. Dịch vụ chưa từng sử dụng có thể xóa. Dịch vụ đã có yêu cầu hoặc chi phí
+  thì chuyển sang ngừng cung cấp trong màn hình sửa để giữ lịch sử.
+- Khách đang lưu trú liên hệ lễ tân để đặt dịch vụ. Trong **Lễ tân → Yêu cầu dịch vụ →
+  Tạo yêu cầu**, chọn phòng và dịch vụ, nhập số lượng, ngày giờ hẹn theo giờ Việt Nam,
+  rồi bấm **Xác nhận**. Yêu cầu được xác nhận ngay và chỉ được hủy khi còn ít nhất một
+  tiếng trước giờ hẹn. Khi phục vụ xong, bấm **Hoàn thành** để ghi phí vào bảng kê.
+- Khi chạy `main.py` sau cập nhật, ứng dụng tự tạo `service_categories` và
+  `service_category_assignments`, xếp dịch vụ cũ theo nhóm đã lưu và bổ sung cột
+  `service_orders.room_number` để lưu phòng đã chọn. Yêu cầu và hóa
+  đơn cũ tiếp tục tra cứu theo mã dịch vụ hiện có. Món mẫu có trong lệnh nạp dữ liệu
+  cho cơ sở dữ liệu mới. Trên máy đã có dữ liệu, thêm món và đặt giá trong màn hình Admin.
 - Vào **Yêu cầu dịch vụ** để lọc theo mã đặt phòng, phòng, khách, SĐT, tên dịch vụ,
   trạng thái và khoảng ngày tạo. Ngày tạo được hiển thị và lọc theo giờ Việt Nam.
 - Chọn một yêu cầu rồi nhấn **Chi tiết theo đơn**, hoặc chọn đơn trong **Đặt phòng** /
   **Khách đang lưu trú** rồi nhấn **Dịch vụ & chi phí** để xem bảng kê.
 - Bảng kê tổng hợp dịch vụ phát sinh trực tiếp và yêu cầu dịch vụ. Tổng tạm tính
-  gồm tiền phòng, dịch vụ đã ghi phí và giảm giá. Dịch vụ chờ/đã xác nhận được
+  gồm tiền phòng, dịch vụ đã ghi phí và giảm giá. Dịch vụ chưa hoàn thành được
   hiển thị riêng và được ghi phí khi hoàn thành.
 - Khi đơn đã có hóa đơn, bảng kê hiển thị số tiền đã chốt, đã thanh toán và còn
   phải trả. Khách đăng nhập mở bảng kê của mình từ **Tài khoản** hoặc **Tiện ích**.

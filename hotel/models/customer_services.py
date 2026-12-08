@@ -38,6 +38,7 @@ class ServiceDetails(Base):
     __table_args__ = (CheckConstraint('slot_capacity >= 1'), CheckConstraint('duration_minutes >= 1'))
 
     service_id: Mapped[int] = mapped_column(ForeignKey('hotel_services.id'), primary_key=True)
+    # Legacy text used to classify existing services on upgrade.
     category: Mapped[str] = mapped_column(String(80), default='Tiện ích')
     unit: Mapped[str] = mapped_column(String(40), default='lượt')
     description: Mapped[str] = mapped_column(String(500), default='')
@@ -53,6 +54,7 @@ class ServiceOrder(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     booking_id: Mapped[int] = mapped_column(ForeignKey('bookings.id'), index=True)
+    room_number: Mapped[str | None] = mapped_column(String(30), nullable=True)
     service_id: Mapped[int] = mapped_column(ForeignKey('hotel_services.id'), index=True)
     service_name: Mapped[str] = mapped_column(String(130))
     quantity: Mapped[int] = mapped_column(Integer)

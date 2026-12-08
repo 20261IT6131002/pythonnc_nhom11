@@ -1,11 +1,8 @@
 from __future__ import annotations
 import tkinter as tk
-from datetime import date, timedelta
 from tkinter import ttk, filedialog, messagebox
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT,
-                                          INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE,
-                                          brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.operations_theme import ACCENT, BACKGROUND, DANGER, EDGE, INK, MUTED, NAVY, PANEL_TINT, WHITE, text
+from hotel.views.components.widget_helpers import add_tree, center_dialog, choice_id, form_dialog, success
 
 
 class BillingScreenMixin:
@@ -79,15 +76,13 @@ class BillingScreenMixin:
 
         win = tk.Toplevel(self)
         win.title(f"Chi tiết tài chính hóa đơn #{info['id']} - Đơn {info['code']}")
-        win.geometry('680x600')
         win.configure(bg=BACKGROUND)
         win.transient(self.winfo_toplevel())
-        win.grab_set()
 
-        body = ttk.Frame(win, padding=20)
+        body = ttk.Frame(win, padding=20, style='Page.TFrame')
         body.pack(fill='both', expand=True)
 
-        text(body, f"HÓA ĐƠN #{info['id']} - ĐƠN {info['code']}", 15, NAVY, BACKGROUND, 'bold').pack(anchor='w')
+        text(body, f"Hóa đơn #{info['id']} · Đơn {info['code']}", 17, NAVY, BACKGROUND, 'bold').pack(anchor='w')
         text(body, f"Khách hàng: {info['customer']}  |  Phòng: {info['room']}", 10, MUTED, BACKGROUND).pack(anchor='w', pady=(2, 14))
 
         summary = tk.Frame(body, bg=WHITE, highlightthickness=1, highlightbackground=EDGE, padx=14, pady=12)
@@ -101,16 +96,17 @@ class BillingScreenMixin:
                            ('Đã hoàn lại', info['refund_total']),
                            ('Thực tế đã thu', info['net_paid']),
                            ('CÒN THIẾU', info['due'])]:
-            line = tk.Frame(summary, bg=WHITE)
-            line.pack(fill='x', pady=2)
             is_bold = label in ('TỔNG CỘNG', 'CÒN THIẾU', 'Thực tế đã thu')
-            text(line, label, 10, NAVY if is_bold else INK, WHITE, 'bold' if is_bold else 'normal').pack(side='left')
-            color = '#c45c60' if (label == 'CÒN THIẾU' and not info.get('is_paid', val in ('0 ₫', '0 VND'))) else (GOLD if is_bold else INK)
-            text(line, val, 10, color, WHITE, 'bold' if is_bold else 'normal').pack(side='right')
+            tint = PANEL_TINT if is_bold else WHITE
+            line = tk.Frame(summary, bg=tint, padx=8, pady=2)
+            line.pack(fill='x', pady=2)
+            text(line, label, 10, NAVY if is_bold else INK, tint, 'bold' if is_bold else 'normal').pack(side='left')
+            color = DANGER if (label == 'CÒN THIẾU' and not info.get('is_paid', val in ('0 ₫', '0 VND'))) else (ACCENT if is_bold else INK)
+            text(line, val, 10, color, tint, 'bold' if is_bold else 'normal').pack(side='right')
 
         # Lịch sử các khoản thanh toán
         text(body, 'Lịch sử thanh toán & đặt cọc', 11, NAVY, BACKGROUND, 'bold').pack(anchor='w', pady=(6, 4))
-        tree_frame = ttk.Frame(body)
+        tree_frame = ttk.Frame(body, style='Page.TFrame')
         tree_frame.pack(fill='both', expand=True)
         tx_rows = []
         for d in info['deposits']:
@@ -128,9 +124,11 @@ class BillingScreenMixin:
                               ('date', 'Thời gian', 130), ('note', 'Ghi chú', 130)],
                  tx_rows, height=7)
 
-        btn_box = ttk.Frame(body)
+        btn_box = ttk.Frame(body, style='Page.TFrame')
         btn_box.pack(fill='x', pady=(14, 0))
         ttk.Button(btn_box, text='Đóng', command=win.destroy).pack(side='right')
+        center_dialog(win, 700, 620)
+        win.grab_set()
 
     def _record_deposit(self):
         """Mở form thu tiền đặt cọc."""

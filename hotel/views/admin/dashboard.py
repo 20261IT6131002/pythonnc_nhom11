@@ -5,13 +5,17 @@ from hotel.models.common import hotel_today
 from hotel.views.components.report_chart import ReportChart
 from hotel.services.admin_reports import chart
 from tkinter import ttk, filedialog
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, date_entry, error, form_dialog, success)
+from hotel.views.components.widget_helpers import add_tree, date_entry, success
+from hotel.views.operations_theme import (BACKGROUND, DANGER, EDGE, INK, MUTED, NAVY,
+                                          PANEL_TINT, SUCCESS, WHITE, text)
 
 
 class AdminReportsMixin:
     def _reports(self):
-        filters = ttk.Frame(self.body)
+        filter_panel = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE, highlightthickness=1,
+                                padx=12, pady=10)
+        filter_panel.pack(fill='x')
+        filters = ttk.Frame(filter_panel)
         filters.pack(fill='x')
         today = hotel_today()
         start = tk.StringVar(value=str(today.replace(day=1)))
@@ -21,7 +25,7 @@ class AdminReportsMixin:
         ttk.Label(filters, text='Đến ngày').pack(side='left', padx=(0, 7))
         date_entry(filters, end, 15).pack(side='left', padx=(0, 15))
 
-        quick = ttk.Frame(self.body);quick.pack(fill='x',pady=(6,0))
+        quick = ttk.Frame(filter_panel);quick.pack(fill='x',pady=(8,0))
         def set_period(days):
             end.set(today.isoformat())
             if days == 0:
@@ -34,7 +38,7 @@ class AdminReportsMixin:
         for label,days in [('Hôm nay',1),('7 ngày',7),('30 ngày',30),('Tháng này',0),('Năm nay',-1),('12 tháng',365)]:
             ttk.Button(quick,text=label,command=lambda n=days:set_period(n)).pack(side='left',padx=(0,5))
         kpi_frame = tk.Frame(self.body, bg=BACKGROUND)
-        kpi_frame.pack(fill='x', pady=(16, 8))
+        kpi_frame.pack(fill='x', pady=(10, 8))
         ops_frame = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE, highlightthickness=1, padx=12, pady=8)
         ops_frame.pack(fill='x', pady=(0, 8))
 
@@ -71,17 +75,18 @@ class AdminReportsMixin:
             ]
 
             for idx, (label, val, note) in enumerate(cards):
-                cell = tk.Frame(kpi_frame, bg=WHITE, highlightbackground=EDGE,
-                                highlightthickness=1, padx=12, pady=10)
-                cell.grid(row=0, column=idx, sticky='nsew', padx=4)
-                text(cell, label, 8, MUTED, WHITE, 'bold').pack(anchor='w')
                 is_net = label == 'THỰC THU THUẦN'
                 is_refund = label.startswith('Tiền đã hoàn')
-                color = '#2e7d32' if is_net else ('#c45c60' if is_refund else NAVY)
-                text(cell, str(val), 14 if is_net else 13, color, WHITE, 'bold').pack(anchor='w', pady=(4, 3))
-                text(cell, note, 8, '#a1afbb', WHITE).pack(anchor='w')
+                surface = PANEL_TINT if is_net else WHITE
+                cell = tk.Frame(kpi_frame, bg=surface, highlightbackground=EDGE,
+                                highlightthickness=1, padx=10, pady=9)
+                cell.grid(row=0, column=idx, sticky='nsew', padx=4)
+                text(cell, label, 9, MUTED, surface, 'bold', wraplength=132, justify='left').pack(anchor='w')
+                color = SUCCESS if is_net else (DANGER if is_refund else NAVY)
+                text(cell, str(val), 14 if is_net else 13, color, surface, 'bold').pack(anchor='w', pady=(4, 3))
+                text(cell, note, 9, MUTED, surface, wraplength=132, justify='left').pack(anchor='w')
             for i in range(len(cards)):
-                kpi_frame.grid_columnconfigure(i, weight=1)
+                kpi_frame.grid_columnconfigure(i, weight=1, uniform='report_kpi')
 
             for child in ops_frame.winfo_children():
                 child.destroy()
@@ -93,7 +98,8 @@ class AdminReportsMixin:
                 f"Khách mới / Quay lại: {ops.get('new_customers', 0)} / {ops.get('returning_customers', 0)}",
             ]
             for idx, item_text in enumerate(ops_items):
-                text(ops_frame, item_text, 9, NAVY, WHITE, 'bold').grid(row=0, column=idx, sticky='w', padx=10)
+                text(ops_frame, item_text, 9, NAVY, WHITE, 'bold', wraplength=170, justify='left').grid(
+                    row=0, column=idx, sticky='w', padx=6)
                 ops_frame.grid_columnconfigure(idx, weight=1)
 
             # Tab 1: Giao dịch
@@ -158,7 +164,8 @@ class AdminReportsMixin:
 
         self._button(filters, 'Xem báo cáo', load, True)
         export=ttk.Menubutton(quick,text='Xuất báo cáo ▾');export.pack(side='right')
-        menu=tk.Menu(export,tearoff=False)
+        menu=tk.Menu(export, tearoff=False, bg=WHITE, fg=INK,
+                     activebackground=PANEL_TINT, activeforeground=NAVY)
         for label,callback in [('PDF tổng hợp',export_comprehensive),('PDF giao dịch',export_basic),('Excel',export_excel)]:
             menu.add_command(label=label,command=lambda cb=callback:self._safe(cb))
         export.configure(menu=menu)

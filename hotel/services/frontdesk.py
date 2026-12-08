@@ -7,6 +7,7 @@ from hotel.models.common import hotel_today
 from hotel.services import business, booking_payment
 from hotel.services.admin_intents import plain, admin_report_plan
 from hotel.services.admin_reports import execute_report, chart, money
+from hotel.services.service_orders import OPEN_STATUSES
 
 SHARED = {'room_count','occupancy','room_available','room_types_count','arrivals','departures','pending_bookings','booking_count'}
 FRONT_ACTIONS = SHARED | {'desk_today','desk_staying','desk_payments','desk_services','desk_due','desk_booking'}
@@ -31,8 +32,15 @@ def snapshot(db):
         state=booking_payment.state(b,p)
         if state in ('submitted','expired'):payments.append({'code':b.code,'room':business.assigned_room_numbers(b),'state':state})
     services=[]
-    for o,b in db.execute(select(ServiceOrder,Booking).join(Booking,Booking.id==ServiceOrder.booking_id).where(ServiceOrder.status=='pending')).all():
-        services.append({'code':b.code,'room':business.assigned_room_numbers(b),'service':o.service_name,'quantity':o.quantity})
+    open_orders = (select(ServiceOrder, Booking).join(Booking, Booking.id == ServiceOrder.booking_id)
+                   .where(ServiceOrder.status.in_(OPEN_STATUSES))
+                   .order_by(ServiceOrder.scheduled_at, ServiceOrder.id))
+    for order, booking in db.execute(open_orders):
+        services.append({'code': booking.code,
+                         'room': order.room_number or business.assigned_room_numbers(booking),
+                         'service': order.service_name, 'quantity': order.quantity,
+                         'appointment': order.scheduled_at.strftime('%d/%m/%Y %H:%M')
+                         if order.scheduled_at else 'Chưa có giờ hẹn'})
     return {**groups,'payments':payments,'services':services,'rooms':len(active),'occupied':len(active & occupied)}
 
 def front_plan(message, previous=None, today=None):
@@ -50,7 +58,7 @@ def front_plan(message, previous=None, today=None):
     if q in ('cam on','cam on ban','thanks'):return {'action':'reply','args':{},'reply':'Rất vui được hỗ trợ bạn!'}
     if any(x in q for x in ('cong viec hom nay','viec can lam','tong quan hom nay','can xu ly gi','tinh hinh hom nay')):return plan('desk_today')
     if any(x in q for x in ('cho doi soat','thanh toan cho','thanh toan online','chua doi soat')):return plan('desk_payments')
-    if 'dich vu' in q and any(x in q for x in ('cho','yeu cau','can xu ly')):return plan('desk_services')
+    if 'dich vu' in q and any(x in q for x in ('cho','yeu cau','can xu ly','chua hoan thanh')):return plan('desk_services')
     if any(x in q for x in ('khach dang o','khach dang luu tru','ai dang o','danh sach khach luu tru')):return plan('desk_staying')
     if any(x in q for x in ('hoa don chua thanh toan','hoa don con thieu','hoa don chua thu','cong no','hoa don con no')):return plan('desk_due')
     if any(x in q for x in ('qua han tra','den han tra','tre tra phong')):return {'action':'departures','args':{'date_from':str(today),'date_to':str(today),'due':'1'}}
@@ -90,11 +98,11 @@ def execute_front(db,action,args):
         lines=[' • '.join((date.fromisoformat(r[k]).strftime('%d/%m/%Y') if k in ('checkin','checkout') else str(r[k])) for k in fields) for r in rows[:12]]
         return f'{label}: {len(rows)} đơn.\n'+'\n'.join('• '+line for line in lines)+(f'\nCòn {len(rows)-12} đơn khác trong danh sách.' if len(rows)>12 else ''),None
     if action=='desk_today':
-        labels=['Chờ nhận phòng','Đến hạn trả','Đơn chờ xác nhận','Chờ đối soát','Yêu cầu dịch vụ chờ xử lý'];values=[len(s[k]) for k in ('arrivals','departures','pending','payments','services')]
+        labels=['Chờ nhận phòng','Đến hạn trả','Đơn chờ xác nhận','Chờ đối soát','Dịch vụ chưa hoàn thành'];values=[len(s[k]) for k in ('arrivals','departures','pending','payments','services')]
         return f'Công việc cần theo dõi hôm nay ({today:%d/%m/%Y}):\n'+'\n'.join(f'• {k}: {v}' for k,v in zip(labels,values))+f'\nHiện có {len(s["staying"])} đơn đang lưu trú.',chart('Công việc lễ tân',labels,values,'việc')
     if action=='desk_staying':return listing(s['staying'],'Khách đang lưu trú',('code','customer','room','checkout'))
     if action=='desk_payments':return listing([dict(r,state='Cần kiểm tra tiền đến muộn' if r['state']=='expired' else 'Chờ đối soát') for r in s['payments']],'Thanh toán cần đối soát',('code','room','state'))
-    if action=='desk_services':return listing(s['services'],'Yêu cầu dịch vụ chờ xác nhận',('code','room','service','quantity'))
+    if action=='desk_services':return listing(s['services'],'Dịch vụ chưa hoàn thành',('code','room','service','quantity','appointment'))
     if action=='desk_due':
         rows=[]
         for inv in db.scalars(select(Invoice)).all():

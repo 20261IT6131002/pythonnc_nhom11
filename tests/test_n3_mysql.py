@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from hotel.controllers.desktop_controller import DesktopController
+from hotel.models.common import hotel_today
 from hotel.models.database import Base
 from hotel.models.entities import (Booking, Customer, HotelService, Promotion, Room, RoomType,
                                    ServiceUsage, User)
@@ -42,9 +43,11 @@ def mysql_factory():
         engine = create_engine(url.set(database=schema), pool_size=6)
         Base.metadata.create_all(engine)
         factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-        day = date.today() + timedelta(days=1)
+        day = hotel_today() + timedelta(days=1)
         with factory() as db:
             db.add(User(username='test_admin', full_name='Test admin', role='admin',
+                        password_hash=hash_password('TemporaryTestPassword123')))
+            db.add(User(username='test_reception', full_name='Test receptionist', role='receptionist',
                         password_hash=hash_password('TemporaryTestPassword123')))
             db.add(RoomType(name='Test type', capacity=3, nightly_price=100000))
             db.flush()
@@ -69,17 +72,17 @@ def mysql_factory():
         admin.dispose()
 
 
-def controller(factory):
+def controller(factory, username='test_admin'):
     result = DesktopController(factory)
-    result.login('test_admin', 'TemporaryTestPassword123')
+    result.login(username, 'TemporaryTestPassword123')
     return result
 
 
-def run_together(factory, action):
+def run_together(factory, action, *, username='test_admin'):
     start = Barrier(2)
 
     def worker(booking_id):
-        instance = controller(factory)
+        instance = controller(factory, username)
         start.wait(timeout=10)
         return action(instance, booking_id)
 
@@ -92,6 +95,7 @@ def test_mysql_capacity_completion_promotion_limit_and_invoice_serialization(mys
     c = controller(factory)
     c.save_service({'name': 'Test spa', 'price': 50000, 'requires_schedule': True,
                     'duration_minutes': 60, 'slot_capacity': 1}, 1)
+    receptionist = controller(factory, 'test_reception')
 
     def request_slot(worker, booking_id):
         try:
@@ -100,19 +104,20 @@ def test_mysql_capacity_completion_promotion_limit_and_invoice_serialization(mys
             assert 'đủ suất' in str(exc)
             return None
 
-    results = run_together(factory, request_slot)
+    results = run_together(factory, request_slot, username='test_reception')
     assert sum(row is not None for row in results) == 1
     order_id = next(row for row in results if row is not None)
-    c.set_service_order_status(order_id, 'confirmed')
-    usages = run_together(factory, lambda worker, _: worker.set_service_order_status(order_id, 'completed'))
+    assert [row['id'] for row in receptionist.service_orders(status='confirmed')] == [order_id]
+    usages = run_together(factory, lambda worker, _: worker.set_service_order_status(order_id, 'completed'),
+                          username='test_reception')
     assert usages[0] == usages[1]
     with factory() as db:
         assert db.scalar(select(func.count(ServiceUsage.id))) == 1
 
-    completed = c.service_orders(status='completed')[0]
+    completed = receptionist.service_orders(status='completed')[0]
     local_day = completed['created_at'][:10]
-    filtered = c.service_orders(query='test spa', status='completed',
-                                date_from=local_day, date_to=local_day)
+    filtered = receptionist.service_orders(query='test spa', status='completed',
+                                          date_from=local_day, date_to=local_day)
     assert [row['id'] for row in filtered] == [order_id]
     details = c.booking_service_details(completed['booking_id'])
     assert details['service_total'].startswith('50,000') and details['invoice_id'] is None

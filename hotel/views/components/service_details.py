@@ -3,10 +3,12 @@ import tkinter as tk
 from tkinter import ttk
 
 from hotel.views.components.widget_helpers import add_tree, center_dialog, error, pretty
+from hotel.views import operations_theme as ops
 
 
 def show_booking_services(parent, controller, booking_id):
     details = controller.booking_service_details(booking_id)
+    staff = ops.is_staff_theme(parent)
     dialog = tk.Toplevel(parent)
     dialog.title(f"Dịch vụ và chi phí — {details['code']}")
     center_dialog(dialog, 1080, 650)
@@ -32,11 +34,19 @@ def show_booking_services(parent, controller, booking_id):
                   ('Đã thanh toán', data['paid']),
                   ('Còn phải trả' if data['invoice_id'] else 'Còn lại tạm tính', data['due'])]
         for index, (label, value) in enumerate(totals):
-            ttk.Label(summary, text=f'{label}\n{value}', padding=(0, 5)).grid(
-                row=index // 3, column=index % 3, sticky='w', padx=(0, 18))
+            position = {'row': index // 3, 'column': index % 3}
+            if staff:
+                card = tk.Frame(summary, bg=ops.PANEL_TINT, highlightbackground=ops.EDGE,
+                                highlightthickness=1, padx=12, pady=7)
+                card.grid(**position, sticky='nsew', padx=(0, 8), pady=3)
+                ops.text(card, label, 10, ops.MUTED, ops.PANEL_TINT).pack(anchor='w')
+                ops.text(card, value, 14, ops.NAVY, ops.PANEL_TINT, 'bold').pack(anchor='w')
+            else:
+                ttk.Label(summary, text=f'{label}\n{value}', padding=(0, 5)).grid(
+                    **position, sticky='w', padx=(0, 18))
         for column in range(3):
             summary.columnconfigure(column, weight=1)
-        ttk.Label(content, text=f"Dịch vụ chờ xác nhận / đã xác nhận: {data['open_total']}. "
+        ttk.Label(content, text=f"Dịch vụ chưa hoàn thành: {data['open_total']}. "
                   'Các yêu cầu này được ghi phí khi hoàn thành.', wraplength=1000).pack(
                       anchor='w', pady=(8, 2))
         add_tree(content, [('source', 'Nguồn', 145), ('service', 'Dịch vụ', 160),

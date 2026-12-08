@@ -14,7 +14,7 @@ from uuid import uuid4
 from datetime import date, timedelta
 
 from sqlalchemy import select
-from hotel.models.entities import Booking, Customer, HotelService, BookingPromotion, ServiceOrder, Room
+from hotel.models.entities import Booking, Customer, BookingPromotion, ServiceOrder, Room
 from hotel.services import business, pdf_service
 from pathlib import Path
 
@@ -27,6 +27,9 @@ from hotel.services.admin_intents import admin_report_plan
 from hotel.services.admin_reports import REPORTS, execute_report
 from hotel.services.frontdesk import FRONT_ACTIONS, front_plan, execute_front
 from hotel.services.assistant_queries import lookup_plan, run_query
+
+
+_SERVICE_REQUEST_HANDOFF = 'Mở mục Yêu cầu dịch vụ để chọn phòng, dịch vụ, số lượng và giờ hẹn.'
 
 
 def _as_json(value):
@@ -116,7 +119,12 @@ class ChatControllerMixin:
         report_plan = admin_report_plan(message, previous=context.get('last_admin_report')) if role == 'admin' else (front_plan(message, previous=context.get('last_front_report')) if role == 'receptionist' else None)
         query_plan = lookup_plan(role, message, context)
         report_selected = False
-        if mutation and not (query_plan and query_plan.get('action') == 'assistant_booking' and mutation.get('tool') == 'staff_status' and mutation.get('status') in ('checked_in','checked_out')):
+        service_intent = re.search(r'\b(?:them|tao|dat|ghi nhan|huy|hoan thanh)\s+(?:yeu cau\s+)?(?:dich vu|dv)\b', q)
+        if service_intent or (mutation and mutation.get('tool') == 'staff_add_service'):
+            reply = (_SERVICE_REQUEST_HANDOFF if role == 'receptionist' else
+                     'Để đặt hoặc hủy dịch vụ trong kỳ lưu trú, vui lòng liên hệ lễ tân.')
+            plan = {'action': 'reply', 'args': {}, 'reply': reply}
+        elif mutation and not (query_plan and query_plan.get('action') == 'assistant_booking' and mutation.get('tool') == 'staff_status' and mutation.get('status') in ('checked_in','checked_out')):
             plan = {'action': 'mutation_prepare', 'args': mutation}
         elif stopping:
             plan = {'action': 'stop_flow', 'args': {}}
@@ -476,15 +484,6 @@ class ChatControllerMixin:
                 raise ValueError('Không thể trả phòng khi chưa lập và thanh toán đủ hóa đơn.')
             return (f'Nhân viên xác nhận đổi trạng thái đơn {booking.code}: {booking.status} → {status}?',
                     {'_tool': tool, 'code': booking.code, 'status': status})
-        if tool == 'staff_add_service':
-            service = db.get(HotelService, int(args['service_id']))
-            qty = int(args['quantity'])
-            if not service or not service.active or not 1 <= qty <= 100:
-                raise ValueError('Dịch vụ hoặc số lượng không hợp lệ.')
-            if booking.status != 'checked_in' or booking.invoice is not None:
-                raise ValueError('Chỉ ghi dịch vụ khi đã nhận phòng và chưa chốt hóa đơn.')
-            return (f'Ghi nhận {qty} × {service.name} ({service.price:,.0f}đ/đơn vị) cho {booking.code}?',
-                    {'_tool': tool, 'code': booking.code, 'service_id': service.id, 'quantity': qty})
         raise ValueError('Thao tác chưa được hỗ trợ.')
 
     def _chat_execute_mutation(self, tool, args, role, user_id):
@@ -539,12 +538,6 @@ class ChatControllerMixin:
                         raise ValueError('Khách đã trả thừa. Hãy xử lý hoàn tiền trước khi trả phòng.')
                 business.change_booking_status(db, booking, args['status'], user_id)
                 return f'Đã cập nhật {booking.code} → {args["status"]}.', None
-            if tool == 'staff_add_service':
-                service = db.get(HotelService, int(args['service_id']))
-                if service is None:
-                    raise ValueError('Không tồn tại dịch vụ.')
-                business.add_service_usage(db, booking, service, int(args['quantity']), user_id)
-                return f'Đã thêm dịch vụ {service.name} vào {booking.code}.', None
             raise ValueError('Lệnh không hợp lệ.')
 
     def chat_export_revenue_pdf(self, date_from, date_to, output_path):
@@ -596,8 +589,12 @@ class ChatControllerMixin:
             if role == 'guest' or not user_id:
                 raise PermissionError('Phải đăng nhập mới được thực hiện yêu cầu.')
             tool = call.tool_name
+            if tool == 'staff_add_service':
+                call.status = 'cancelled'
+                db.commit()
+                raise ValueError(_SERVICE_REQUEST_HANDOFF)
             values = _as_json(call.arguments_json)
-            if tool not in ('create_booking','customer_cancel','staff_status','staff_add_service','booking_change_dates'):
+            if tool not in ('create_booking','customer_cancel','staff_status','booking_change_dates'):
                 raise PermissionError('Loại thao tác chưa được hỗ trợ.')
             if tool == 'create_booking' and role not in ('customer','receptionist','admin'):
                 raise PermissionError('Vai trò không hợp lệ để đặt phòng.')

@@ -78,7 +78,7 @@ def test_guest_search_reserve_lookup_and_overlap(hotel):
 
 def test_staff_lifecycle_payment_pdf_and_calendar(hotel, tmp_path):
     c, factory = hotel
-    c.login('admin', 'StrongAdmin123')
+    c.login('reception', 'StrongStaff123')
     code = c.book(request())  # staff books as confirmed
     row_id = c.table('bookings')[0]['id']
     assert c.table('bookings')[0]['status'] == 'confirmed'

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from hotel.models.common import utc_now
+from hotel.models.common import HOTEL_TZ, hotel_local_time, utc_now
 from hotel.models.entities import (Booking, BookingPromotion, Customer, HotelService, Invoice, ServiceDetails,
                                    ServiceOrder, ServiceUsage, SystemSetting, User)
 from hotel.repositories.services import ServiceRepository
@@ -13,19 +13,19 @@ from hotel.services.business import effective_booking_status, log_event
 from hotel.services.catalog import checked_name, positive_int
 
 
-HOTEL_TIMEZONE = timezone(timedelta(hours=7))
 OPEN_STATUSES = ('pending', 'confirmed')
+CANCEL_NOTICE = timedelta(hours=1)
 
 
 def local_timestamp(value):
     if value is None:
         return ''
-    return value.replace(tzinfo=timezone.utc).astimezone(HOTEL_TIMEZONE).strftime('%Y-%m-%d %H:%M')
+    return hotel_local_time(value).strftime('%Y-%m-%d %H:%M')
 
 
 def order_filters(query='', status='', date_from='', date_to=''):
     query = checked_name(query, 0, 160)
-    if status not in ('', 'pending', 'confirmed', 'completed', 'cancelled'):
+    if status not in ('', 'open', 'pending', 'confirmed', 'completed', 'cancelled'):
         raise ValueError('Trạng thái yêu cầu dịch vụ không hợp lệ.')
     bounds = []
     for value, day_time in ((date_from, time.min), (date_to, time.max)):
@@ -38,7 +38,7 @@ def order_filters(query='', status='', date_from='', date_to=''):
             raise ValueError('Ngày lọc cần có dạng YYYY-MM-DD.') from exc
         if day.year < 1000:
             raise ValueError('Năm lọc cần từ 1000 trở đi.')
-        bounds.append(datetime.combine(day, day_time, tzinfo=HOTEL_TIMEZONE)
+        bounds.append(datetime.combine(day, day_time, tzinfo=HOTEL_TZ)
                       .astimezone(timezone.utc).replace(tzinfo=None))
     if bounds[0] and bounds[1] and bounds[0] > bounds[1]:
         raise ValueError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
@@ -100,6 +100,12 @@ def authorize_booking(db, booking, actor_id):
     return actor
 
 
+def require_request_access(actor):
+    if (not actor or actor.role != 'receptionist' or not actor.active
+            or actor.archived_at is not None or actor.must_change_password):
+        raise PermissionError('Chỉ lễ tân được tạo và xử lý yêu cầu dịch vụ.')
+
+
 def locked_booking(db, booking_id):
     booking = db.scalar(select(Booking).where(Booking.id == int(booking_id))
                         .with_for_update().execution_options(populate_existing=True))
@@ -115,12 +121,16 @@ def require_open_stay(db, booking):
         raise ValueError('Hóa đơn đã chốt, không thể thay đổi dịch vụ.')
 
 
+def service_rooms(booking):
+    return [assignment.room for assignment in booking.room_assignments] or [booking.room]
+
+
 def details_values(details):
     if details is None:
-        return {'category': 'Tiện ích', 'unit': 'lượt', 'description': '',
+        return {'unit': 'lượt', 'description': '',
                 'requires_schedule': False, 'duration_minutes': 60, 'slot_capacity': 1}
     return {key: getattr(details, key) for key in
-            ('category', 'unit', 'description', 'requires_schedule', 'duration_minutes', 'slot_capacity')}
+            ('unit', 'description', 'requires_schedule', 'duration_minutes', 'slot_capacity')}
 
 
 def update_details(db, service, values):
@@ -130,7 +140,7 @@ def update_details(db, service, values):
         details = ServiceDetails(service_id=service.id)
         db.add(details)
     # Existing requests keep their own price and duration snapshots.
-    for field, maximum in (('category', 80), ('unit', 40), ('description', 500)):
+    for field, maximum in (('unit', 40), ('description', 500)):
         if field in values:
             setattr(details, field, checked_name(values[field], 0 if field == 'description' else 1, maximum))
     if 'requires_schedule' in values:
@@ -142,65 +152,79 @@ def update_details(db, service, values):
         if capacity < existing['slot_capacity']:
             pending = db.scalar(select(ServiceOrder.id).where(
                 ServiceOrder.service_id == service.id, ServiceOrder.status.in_(OPEN_STATUSES),
-                ServiceOrder.scheduled_at.is_not(None)).limit(1).with_for_update())
+                ServiceOrder.scheduled_until.is_not(None)).limit(1).with_for_update())
             if pending:
                 raise ValueError('Còn lịch dịch vụ hiệu lực, chưa thể giảm sức chứa.')
         details.slot_capacity = capacity
 
 
 def parse_schedule(value):
+    value = str(value or '').strip()
     if not value:
         return None
     try:
-        start = datetime.fromisoformat(str(value).strip())
+        if len(value) < 16 or value[10] not in (' ', 'T') or value[13] != ':':
+            raise ValueError
+        start = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError('Dịch vụ cần lịch hẹn dạng YYYY-MM-DD HH:MM.') from exc
     if start.tzinfo is not None:
-        start = start.astimezone(HOTEL_TIMEZONE).replace(tzinfo=None)
+        start = start.astimezone(HOTEL_TZ).replace(tzinfo=None)
     return start
 
 
-def schedule_interval(booking, details, scheduled_at, checkout_time='12:00'):
-    start = parse_schedule(scheduled_at)
-    if not details or not details.requires_schedule:
-        if start:
-            raise ValueError('Dịch vụ này không sử dụng lịch hẹn.')
-        return None, None
+def _local_now():
+    return hotel_local_time(utc_now()).replace(tzinfo=None)
+
+
+def schedule_interval(booking, details, start, checkout_time='12:00'):
     if start is None:
-        raise ValueError('Dịch vụ này cần nhập lịch hẹn.')
-    end = start + timedelta(minutes=details.duration_minutes)
-    now = datetime.now(HOTEL_TIMEZONE).replace(tzinfo=None)
-    if start < now:
+        raise ValueError('Vui lòng nhập ngày và giờ hẹn dịch vụ.')
+    if start <= _local_now():
         raise ValueError('Lịch hẹn phải ở thời điểm tương lai.')
-    if (start < datetime.combine(booking.checkin_date, time.min)
-            or end > datetime.combine(booking.checkout_date, time.fromisoformat(checkout_time))):
+    checkin = datetime.combine(booking.checkin_date, time.min)
+    checkout = datetime.combine(booking.checkout_date, time.fromisoformat(checkout_time))
+    end = start + timedelta(minutes=details.duration_minutes) if details and details.requires_schedule else None
+    if not checkin <= start < checkout or (end is not None and end > checkout):
         raise ValueError('Lịch dịch vụ phải nằm trong thời gian lưu trú đã đặt.')
     return start, end
 
 
-def request_service(db, booking_id, service_id, quantity, actor_id, *, scheduled_at='', notes='', request_token=None):
+def request_service(db, booking_id, service_id, quantity, actor_id, *, room_number=None,
+                    scheduled_at='', notes='', request_token=None):
+    require_request_access(db.get(User, actor_id))
     booking = locked_booking(db, booking_id)
-    authorize_booking(db, booking, actor_id)
     token = checked_name(request_token or uuid4().hex, 1, 64)
     previous = db.scalar(select(ServiceOrder).where(ServiceOrder.request_token == token).with_for_update())
     quantity = positive_int(quantity, 1, 1000)
     notes = checked_name(notes, 0, 500)
+    if room_number is not None:
+        room_number = checked_name(room_number, 1, 30)
+    start = parse_schedule(scheduled_at)
     if previous:
         if (previous.booking_id != booking.id or previous.service_id != int(service_id)
                 or previous.quantity != quantity or previous.requested_by != actor_id
-                or previous.scheduled_at != parse_schedule(scheduled_at) or previous.notes != notes):
+                or (room_number is not None and previous.room_number != room_number)
+                or previous.scheduled_at != start or previous.notes != notes):
             raise ValueError('Mã yêu cầu đã được sử dụng cho nội dung khác.')
         return previous.id
     require_open_stay(db, booking)
+    room_numbers = [room.number for room in service_rooms(booking)]
+    if room_number is None:
+        if len(room_numbers) != 1:
+            raise ValueError('Đơn có nhiều phòng, hãy chọn phòng yêu cầu dịch vụ.')
+        room_number = room_numbers[0]
+    elif room_number not in room_numbers:
+        raise ValueError('Phòng đã chọn không còn thuộc đơn lưu trú. Hãy chọn lại phòng.')
     # All reservations for a service serialize on its catalog row, even across bookings.
     service = db.scalar(select(HotelService).where(HotelService.id == int(service_id)).with_for_update())
     if service is None or not service.active:
         raise ValueError('Dịch vụ không tồn tại hoặc đã ngừng cung cấp.')
     details = db.scalar(select(ServiceDetails).where(ServiceDetails.service_id == service.id).with_for_update())
     checkout_setting = db.get(SystemSetting, 'checkout_time')
-    start, end = schedule_interval(booking, details, scheduled_at,
+    start, end = schedule_interval(booking, details, start,
                                   checkout_setting.value if checkout_setting else '12:00')
-    if start:
+    if end is not None:
         overlapping = db.scalars(select(ServiceOrder).where(
             ServiceOrder.service_id == service.id, ServiceOrder.status.in_(OPEN_STATUSES),
             ServiceOrder.scheduled_at < end, ServiceOrder.scheduled_until > start)
@@ -215,9 +239,10 @@ def request_service(db, booking_id, service_id, quantity, actor_id, *, scheduled
             occupied += delta
             if occupied > details.slot_capacity:
                 raise ValueError('Khung giờ dịch vụ đã đủ suất phục vụ.')
-    order = ServiceOrder(booking_id=booking.id, service_id=service.id,
+    order = ServiceOrder(booking_id=booking.id, service_id=service.id, room_number=room_number,
         service_name=service.name, quantity=quantity, unit_price=service.price,
-        scheduled_at=start, scheduled_until=end, requested_by=actor_id,
+        status='confirmed', scheduled_at=start, scheduled_until=end,
+        requested_by=actor_id, confirmed_by=actor_id,
         request_token=token, notes=notes)
     db.add(order)
     log_event(db, actor_id, 'service.request', booking.code)
@@ -226,23 +251,24 @@ def request_service(db, booking_id, service_id, quantity, actor_id, *, scheduled
 
 
 def change_status(db, order_id, status, actor_id):
+    require_request_access(db.get(User, actor_id))
     original = db.get(ServiceOrder, int(order_id))
     if original is None:
         raise ValueError('Yêu cầu dịch vụ không tồn tại.')
     booking = locked_booking(db, original.booking_id)
-    actor = authorize_booking(db, booking, actor_id)
+    # Match creation's lock order when releasing a reserved slot or posting usage.
+    db.scalar(select(HotelService.id).where(HotelService.id == original.service_id).with_for_update())
     order = db.scalar(select(ServiceOrder).where(ServiceOrder.id == original.id)
                       .with_for_update().execution_options(populate_existing=True))
-    if actor.role == 'customer' and (status != 'cancelled' or order.status not in ('pending', 'cancelled')):
-        raise PermissionError('Khách chỉ được hủy yêu cầu đang chờ xác nhận.')
     if order.status == status:
         return order.usage_id
-    if status not in {'pending': {'confirmed', 'cancelled'},
-                     'confirmed': {'completed', 'cancelled'}}.get(order.status, set()):
+    if order.status not in OPEN_STATUSES or status not in ('completed', 'cancelled'):
         raise ValueError('Không được chuyển trạng thái dịch vụ theo yêu cầu.')
     require_open_stay(db, booking)
-    if status == 'confirmed':
-        order.confirmed_by = actor_id
+    # Legacy requests without an appointment still need a way to be cleared.
+    if status == 'cancelled' and order.scheduled_at is not None:
+        if order.scheduled_at - _local_now() < CANCEL_NOTICE:
+            raise ValueError('Chỉ được hủy ít nhất 1 tiếng trước giờ hẹn dịch vụ.')
     if status == 'completed':
         usage = ServiceUsage(booking_id=booking.id, service_id=order.service_id,
                              quantity=order.quantity, unit_price=order.unit_price)

@@ -1,9 +1,10 @@
 """Dữ liệu mẫu an toàn: không xóa dữ liệu thật; chỉ tạo khi chưa tồn tại."""
 from sqlalchemy import select
 from hotel.models.database import engine, SessionLocal, Base
-from hotel.models.entities import Room,RoomType,HotelService
+from hotel.models.entities import HotelService, Room, RoomType, ServiceDetails
 from hotel.services.n1_core import bootstrap_n1
 from hotel.services.email_schema import migrate_email_columns
+from hotel.services.service_categories import assign_category
 from decimal import Decimal
 
 def run():
@@ -20,6 +21,18 @@ def run():
         db.add_all(types);db.flush()
         for number,typ in [('101',0),('102',0),('201',1),('202',1),('301',2)]:
             db.add(Room(number=number,floor=int(number[0]),room_type_id=types[typ].id))
-        db.add_all([HotelService(name='Ăn uống',price=Decimal('200000')),HotelService(name='Giặt là',price=Decimal('50000')),HotelService(name='Đưa đón',price=Decimal('150000'))])
-        db.commit();print('Đã tạo 3 loại phòng, 5 phòng và 3 dịch vụ mẫu.')
+        if db.scalar(select(HotelService.id).limit(1)) is None:
+            for category, name, price, unit in (
+                ('Ăn uống', 'Cơm gà', 85000, 'suất'),
+                ('Ăn uống', 'Bún bò', 70000, 'tô'),
+                ('Giặt là', 'Giặt là', 50000, 'lượt'),
+                ('Đưa đón', 'Đưa đón', 150000, 'lượt'),
+            ):
+                service = HotelService(name=name, price=Decimal(price))
+                db.add(service)
+                db.flush()
+                assign_category(db, service, category_name=category)
+                db.add(ServiceDetails(service_id=service.id, unit=unit))
+        db.commit()
+        print('Đã tạo dữ liệu phòng và bổ sung danh mục mẫu nếu còn trống.')
 if __name__=='__main__':run()

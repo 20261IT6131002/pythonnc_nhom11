@@ -1,9 +1,7 @@
 from __future__ import annotations
 import tkinter as tk
-from datetime import date, timedelta
-from tkinter import ttk, filedialog
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.components.widget_helpers import add_tree
+from hotel.views.operations_theme import BACKGROUND, EDGE, MUTED, NAVY, PANEL_TINT, WHITE, text
 
 
 class StaffDashboardMixin:
@@ -19,13 +17,14 @@ class StaffDashboardMixin:
             ('Doanh thu đã thu hôm nay', s['revenue'], 'Các khoản thanh toán ghi nhận'),
         ]
         for index, (label, value, note) in enumerate(metrics):
-            cell = tk.Frame(cards, bg=WHITE, highlightbackground=EDGE,
+            surface = PANEL_TINT if index == 4 else WHITE
+            cell = tk.Frame(cards, bg=surface, highlightbackground=EDGE,
                             highlightthickness=1, padx=17, pady=14)
             cell.grid(row=index // 4, column=index % 4, sticky='nsew', padx=5, pady=5)
-            text(cell, label, 9, MUTED, WHITE, 'bold').pack(anchor='w')
-            text(cell, str(value), 21 if index < 4 else 17, NAVY, WHITE,
+            text(cell, label, 9, MUTED, surface, 'bold').pack(anchor='w')
+            text(cell, str(value), 21 if index < 4 else 17, NAVY, surface,
                  'bold').pack(anchor='w', pady=(9, 7))
-            text(cell, note, 8, '#a1afbb', WHITE).pack(anchor='w')
+            text(cell, note, 9, MUTED, surface).pack(anchor='w')
         for index in range(4):
             cards.grid_columnconfigure(index, weight=1, uniform='stat')
         recent_panel = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE,

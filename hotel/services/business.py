@@ -412,18 +412,20 @@ def reschedule_booking(db: Session, booking: Booking, checkin: date, checkout: d
 
 def add_service_usage(db, booking, service, quantity, actor_id):
     from hotel.models.customer_services import ServiceDetails
-    from hotel.services.service_orders import locked_booking
+    from hotel.services.service_orders import authorize_booking, locked_booking
 
     booking = locked_booking(db, booking.id)
+    if authorize_booking(db, booking, actor_id).role != 'receptionist':
+        raise PermissionError('Chỉ lễ tân được ghi nhận dịch vụ phát sinh.')
     service = db.scalar(select(HotelService).where(HotelService.id == service.id)
                         .with_for_update().execution_options(populate_existing=True))
+    if service is None or not service.active or quantity < 1 or quantity > 1000:
+        raise ValueError('Dịch vụ hoặc số lượng không hợp lệ.')
     details = db.scalar(select(ServiceDetails).where(ServiceDetails.service_id == service.id).with_for_update())
     if details and details.requires_schedule:
         raise ValueError('Dịch vụ có lịch hẹn cần tạo yêu cầu và xác nhận trước khi hoàn thành.')
     if booking.status != 'checked_in':
         raise ValueError('Chỉ thêm dịch vụ cho khách đã nhận phòng.')
-    if not service.active or quantity < 1 or quantity > 1000:
-        raise ValueError('Dịch vụ hoặc số lượng không hợp lệ.')
     if booking.invoice is not None:
         raise ValueError('Hóa đơn đã chốt, không thể thêm dịch vụ.')
     db.add(ServiceUsage(booking_id=booking.id, service_id=service.id, quantity=quantity, unit_price=service.price))

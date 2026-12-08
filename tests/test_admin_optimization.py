@@ -64,8 +64,8 @@ def test_real_tk_admin_navigation(hotel):
     old=staff.error;staff.error=lambda _,exc: errors.append(str(exc))
     try:
         view=StaffView(root,c,app);view.pack(fill='both',expand=True);root.update()
-        assert set(view.nav_buttons)==set(TAB_NAMES)
-        for key in ('bookings','dashboard','rooms','types','calendar','invoices','deposits','refunds','reports','chat','users','settings','links','logs','services','service_orders','promotions','customers','staying'):
+        assert set(view.nav_buttons) == set(TAB_NAMES) - {'service_orders'}
+        for key in view.tabs:
             view._on_nav(key);root.update()
         assert not errors,errors
     finally:staff.error=old;root.destroy()

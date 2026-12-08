@@ -12,6 +12,8 @@ def main() -> None:
         from hotel.services.n1_core import bootstrap_n1
         from hotel.services.email_schema import migrate_email_columns
         from hotel.services.room_schema import migrate_room_columns
+        from hotel.services.service_schema import migrate_service_columns
+        from hotel.services.service_categories import backfill_service_categories
         from hotel.controllers.desktop_controller import DesktopController
         from hotel.views.desktop import GrandStayApp
 
@@ -19,9 +21,12 @@ def main() -> None:
             conn.exec_driver_sql('SELECT 1')
         migrate_email_columns(engine)
         migrate_room_columns(engine)
+        migrate_service_columns(engine)
         Base.metadata.create_all(bind=engine)
         with SessionLocal() as db:
             bootstrap_n1(db)
+        with SessionLocal.begin() as db:
+            backfill_service_categories(db)
     except Exception as exc:
         root = tk.Tk()
         root.withdraw()

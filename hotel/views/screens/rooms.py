@@ -3,18 +3,18 @@ import tkinter as tk
 import shutil
 from pathlib import Path
 from uuid import uuid4
-from datetime import date, timedelta
+from datetime import date
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from hotel.views.operations_theme import BACKGROUND, DANGER, EDGE, MUTED, NAVY, PANEL_TINT, SUCCESS, WHITE, text
+from hotel.views.components.widget_helpers import center_dialog, choice_id, form_dialog
 
 
 class RoomsScreenMixin:
     _project_root = Path(__file__).resolve().parents[3]
 
     def _room_photo(self, parent, image_path, width=330, height=190):
-        preview = tk.Label(parent, bg='#eaf0f5', fg=MUTED,
+        preview = tk.Label(parent, bg=PANEL_TINT, fg=MUTED,
                            text='Chưa có ảnh phòng', anchor='center')
         preview.pack(fill='both', expand=True)
         if not image_path:
@@ -68,11 +68,10 @@ class RoomsScreenMixin:
                      if 'type_id' in selected else selected)
         window = tk.Toplevel(self.winfo_toplevel())
         window.title(f"Ảnh phòng · {room_type['name']}")
-        window.geometry('920x610')
         window.minsize(760, 500)
         window.transient(self.winfo_toplevel())
         window.configure(bg=BACKGROUND)
-        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18)
+        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18, highlightbackground=EDGE, highlightthickness=1)
         panel.pack(fill='both', expand=True, padx=14, pady=14)
         text(panel, f"Hình ảnh loại phòng: {room_type['name']}", 18, NAVY,
              WHITE, 'bold').pack(anchor='w')
@@ -88,12 +87,13 @@ class RoomsScreenMixin:
         tree.column('caption', width=180)
         tree.column('path', width=220)
         tree.pack(fill='y', expand=True)
-        preview_area = tk.Frame(body, bg='#eaf0f5', width=430, height=360)
+        preview_area = tk.Frame(body, bg=PANEL_TINT, width=430, height=360,
+                                highlightbackground=EDGE, highlightthickness=1)
         preview_area.pack(side='left', fill='both', expand=True)
         preview_area.pack_propagate(False)
-        preview = tk.Label(preview_area, text='Chọn ảnh để xem trước', bg='#eaf0f5', fg=MUTED)
+        preview = tk.Label(preview_area, text='Chọn ảnh để xem trước', bg=PANEL_TINT, fg=MUTED)
         preview.pack(fill='both', expand=True)
-        status = tk.Label(panel, text='', bg=WHITE, fg='#247343', anchor='w')
+        status = tk.Label(panel, text='', bg=WHITE, fg=SUCCESS, anchor='w')
         status.pack(fill='x', pady=(10, 4))
         records = {}
 
@@ -151,15 +151,15 @@ class RoomsScreenMixin:
                 shutil.copy2(source, destination)
                 relative_path = destination.relative_to(self._project_root).as_posix()
                 self.c.save_room_image(room_type['id'], relative_path, source.stem[:250])
-                status.configure(text=f'Đã thêm ảnh: {relative_path}', fg='#247343')
+                status.configure(text=f'Đã thêm ảnh: {relative_path}', fg=SUCCESS)
                 reload_images()
             except Exception as exc:
-                status.configure(text=str(exc), fg='#a33b32')
+                status.configure(text=str(exc), fg=DANGER)
 
         def delete_image():
             selected = tree.selection()
             if not selected:
-                status.configure(text='Chọn một ảnh trong danh sách trước.', fg='#a33b32')
+                status.configure(text='Chọn một ảnh trong danh sách trước.', fg=DANGER)
                 return
             image_id = int(selected[0])
             if not messagebox.askyesno('Xóa ảnh khỏi loại phòng',
@@ -167,7 +167,7 @@ class RoomsScreenMixin:
                     parent=window):
                 return
             self.c.delete_room_image(image_id)
-            status.configure(text='Đã gỡ liên kết ảnh khỏi loại phòng.', fg='#247343')
+            status.configure(text='Đã gỡ liên kết ảnh khỏi loại phòng.', fg=SUCCESS)
             reload_images()
 
         tree.bind('<<TreeviewSelect>>', show_image)
@@ -175,25 +175,28 @@ class RoomsScreenMixin:
         actions.pack(before=body, fill='x', pady=(0, 10))
         ttk.Button(actions, text='Thêm ảnh từ máy', command=add_image,
                    style='Accent.TButton').pack(side='left', padx=(0, 8))
-        ttk.Button(actions, text='Gỡ ảnh đã chọn', command=delete_image).pack(side='left')
+        ttk.Button(actions, text='Gỡ ảnh đã chọn', command=delete_image, style='Danger.TButton').pack(side='left')
         ttk.Button(actions, text='Đóng', command=window.destroy).pack(side='right')
         reload_images()
+        center_dialog(window, 920, 610)
 
     def _preview_room_image(self):
         row = self._chosen()
         window = tk.Toplevel(self.winfo_toplevel())
         window.title(f"Ảnh phòng {row['number']} · {row['type']}")
-        window.geometry('760x560')
         window.transient(self.winfo_toplevel())
-        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18)
-        panel.pack(fill='both', expand=True)
+        window.configure(bg=BACKGROUND)
+        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18, highlightbackground=EDGE, highlightthickness=1)
+        panel.pack(fill='both', expand=True, padx=14, pady=14)
         text(panel, f"Phòng {row['number']} · {row['type']}", 18, NAVY,
              WHITE, 'bold').pack(anchor='w', pady=(0, 14))
-        photo_area = tk.Frame(panel, bg='#eaf0f5', width=700, height=430)
+        photo_area = tk.Frame(panel, bg=PANEL_TINT, width=700, height=430,
+                              highlightbackground=EDGE, highlightthickness=1)
         photo_area.pack(fill='both', expand=True)
         photo_area.pack_propagate(False)
         self._room_photo(photo_area, row.get('image_path'), 680, 410)
         ttk.Button(panel, text='Đóng', command=window.destroy).pack(anchor='e', pady=(12, 0))
+        center_dialog(window, 760, 560)
 
     def _manage_type_amenities(self):
         selected = self._chosen()
@@ -201,17 +204,18 @@ class RoomsScreenMixin:
                      if 'type_id' in selected else selected)
         window = tk.Toplevel(self.winfo_toplevel())
         window.title(f"Tiện nghi · {room_type['name']}")
-        window.geometry('760x620')
         window.transient(self.winfo_toplevel())
-        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18)
-        panel.pack(fill='both', expand=True)
+        window.configure(bg=BACKGROUND)
+        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18, highlightbackground=EDGE, highlightthickness=1)
+        panel.pack(fill='both', expand=True, padx=14, pady=14)
         text(panel, f"Tiện nghi loại phòng: {room_type['name']}", 18, NAVY,
              WHITE, 'bold').pack(anchor='w')
         text(panel, 'Đánh dấu tiện nghi áp dụng cho tất cả phòng thuộc loại này.',
              10, MUTED, WHITE).pack(anchor='w', pady=(5, 12))
-        assignment = tk.Frame(panel, bg='#f6f8fb', padx=12, pady=12)
+        assignment = tk.Frame(panel, bg=PANEL_TINT, padx=12, pady=12,
+                              highlightbackground=EDGE, highlightthickness=1)
         assignment.pack(fill='x')
-        checks = tk.Frame(assignment, bg='#f6f8fb')
+        checks = tk.Frame(assignment, bg=PANEL_TINT)
         checks.pack(fill='x')
         management = tk.Frame(panel, bg=WHITE)
         management.pack(fill='both', expand=True, pady=(15, 0))
@@ -221,7 +225,7 @@ class RoomsScreenMixin:
         tree.column('name', width=220)
         tree.column('description', width=450)
         tree.pack(fill='both', expand=True)
-        status = tk.Label(panel, text='', bg=WHITE, fg='#247343', anchor='w')
+        status = tk.Label(panel, text='', bg=WHITE, fg=SUCCESS, anchor='w')
         status.pack(fill='x', pady=(8, 0))
         variables = {}
         records = {}
@@ -247,7 +251,7 @@ class RoomsScreenMixin:
         def save_assignment():
             self.c.set_room_type_amenities(room_type['id'],
                 [key for key, variable in variables.items() if variable.get()])
-            status.configure(text='Đã lưu danh sách tiện nghi cho loại phòng.', fg='#247343')
+            status.configure(text='Đã lưu danh sách tiện nghi cho loại phòng.', fg=SUCCESS)
 
         def save_amenity(edit=False):
             chosen = tree.selection()
@@ -261,30 +265,32 @@ class RoomsScreenMixin:
             self.c.save_amenity(values['name'], values['description'], row.get('id'))
             reload_rows()
             status.configure(text='Đã lưu tiện nghi. Hãy đánh dấu và bấm Lưu gán tiện nghi nếu cần.',
-                             fg='#247343')
+                             fg=SUCCESS)
 
         def delete_amenity():
             chosen = tree.selection()
             if not chosen:
-                status.configure(text='Chọn tiện nghi cần xóa.', fg='#a33b32')
+                status.configure(text='Chọn tiện nghi cần xóa.', fg=DANGER)
                 return
             item_id = int(chosen[0])
             if messagebox.askyesno('Xóa tiện nghi', 'Xóa tiện nghi này khỏi danh mục và các loại phòng?',
                                    parent=window):
                 self.c.delete_amenity(item_id)
                 reload_rows()
-                status.configure(text='Đã xóa tiện nghi.', fg='#247343')
+                status.configure(text='Đã xóa tiện nghi.', fg=SUCCESS)
 
         buttons = ttk.Frame(panel)
         buttons.pack(fill='x', pady=(12, 0))
         ttk.Button(buttons, text='Thêm tiện nghi', command=lambda: save_amenity(False),
                    style='Accent.TButton').pack(side='left', padx=(0, 7))
         ttk.Button(buttons, text='Sửa tiện nghi', command=lambda: save_amenity(True)).pack(side='left', padx=7)
-        ttk.Button(buttons, text='Xóa tiện nghi', command=delete_amenity).pack(side='left', padx=7)
+        ttk.Button(buttons, text='Xóa tiện nghi', command=delete_amenity,
+                   style='Danger.TButton').pack(side='left', padx=7)
         ttk.Button(buttons, text='Lưu gán tiện nghi', command=save_assignment,
                    style='Accent.TButton').pack(side='right', padx=(7, 0))
         ttk.Button(buttons, text='Đóng', command=window.destroy).pack(side='right')
         reload_rows()
+        center_dialog(window, 760, 620)
 
     def _manage_room_rates(self):
         selected = self._chosen()
@@ -292,12 +298,12 @@ class RoomsScreenMixin:
                      if 'type_id' in selected else selected)
         window = tk.Toplevel(self.winfo_toplevel())
         window.title(f"Bảng giá · {room_type['name']}")
-        window.geometry('820x520')
         window.transient(self.winfo_toplevel())
-        panel = ttk.Frame(window, padding=16)
-        panel.pack(fill='both', expand=True)
+        window.configure(bg=BACKGROUND)
+        panel = tk.Frame(window, bg=WHITE, padx=18, pady=18, highlightbackground=EDGE, highlightthickness=1)
+        panel.pack(fill='both', expand=True, padx=14, pady=14)
         ttk.Label(panel, text=f"Bảng giá: {room_type['name']}",
-                  font=(FONT, 16, 'bold')).pack(anchor='w', pady=(0, 12))
+                  style='FormTitle.TLabel').pack(anchor='w', pady=(0, 12))
         tree = ttk.Treeview(panel, columns=('kind', 'start', 'end', 'price'), show='headings', height=14)
         for key, title, width in [('kind', 'Loại giá', 150), ('start', 'Từ ngày', 140),
                                   ('end', 'Đến ngày', 140), ('price', 'Giá / đêm (VND)', 180)]:
@@ -346,6 +352,8 @@ class RoomsScreenMixin:
         ttk.Button(actions, text='Thêm mức giá', command=lambda: edit_rate(False),
                    style='Accent.TButton').pack(side='left', padx=(0, 7))
         ttk.Button(actions, text='Sửa mức giá', command=lambda: edit_rate(True)).pack(side='left', padx=7)
-        ttk.Button(actions, text='Xóa mức giá', command=remove_rate).pack(side='left', padx=7)
+        ttk.Button(actions, text='Xóa mức giá', command=remove_rate,
+                   style='Danger.TButton').pack(side='left', padx=7)
         ttk.Button(actions, text='Đóng', command=window.destroy).pack(side='right')
         load()
+        center_dialog(window, 820, 520)

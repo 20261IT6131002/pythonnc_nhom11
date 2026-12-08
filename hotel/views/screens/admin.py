@@ -1,10 +1,11 @@
 from __future__ import annotations
 import tkinter as tk
-from tkinter import messagebox, simpledialog
-from datetime import date, timedelta
-from tkinter import ttk, filedialog
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from tkinter import messagebox, simpledialog, ttk
+from hotel.views.operations_theme import (
+    ACCENT, ACCENT_HOVER, BACKGROUND, DANGER, DANGER_TINT, EDGE, FONT, INK, MUTED, NAVY,
+    PANEL_TINT, SEMIBOLD, SIDEBAR_HOVER, SUCCESS, WHITE,
+)
+from hotel.views.components.widget_helpers import add_tree, form_dialog, success
 from hotel.views.pages import TABLE_COLUMNS
 
 
@@ -27,16 +28,17 @@ class AdminScreenMixin:
             active = self.account_kind == kind
             tk.Button(toolbar, text=label, command=lambda kind=kind: self._set_account_kind(kind),
                       cursor='hand2', relief='flat', bd=0,
-                      bg=NAVY if active else BACKGROUND,
+                      bg=ACCENT if active else PANEL_TINT,
                       fg=WHITE if active else NAVY,
-                      activebackground=SIDEBAR_HOVER, activeforeground=WHITE,
-                      font=(FONT, 11, 'bold'), padx=21, pady=12).pack(side='left', padx=(0, 8))
+                      activebackground=ACCENT_HOVER if active else SIDEBAR_HOVER,
+                      activeforeground=WHITE if active else NAVY,
+                      font=(SEMIBOLD, 11), padx=18, pady=9).pack(side='left', padx=(0, 8))
         if staff:
             tk.Button(toolbar, text='+  Thêm tài khoản nhân viên',
                       command=lambda: self._safe(self._add_user), cursor='hand2',
-                      relief='flat', bd=0, bg=NAVY, fg=WHITE,
-                      activebackground=SIDEBAR_HOVER, activeforeground=WHITE,
-                      font=(FONT, 10, 'bold'), padx=15, pady=12).pack(side='right')
+                      relief='flat', bd=0, bg=ACCENT, fg=WHITE,
+                      activebackground=ACCENT_HOVER, activeforeground=WHITE,
+                      font=(SEMIBOLD, 10), padx=15, pady=10).pack(side='right')
         caption = ('Mỗi nhân viên có nút Khóa/Mở và Xóa vĩnh viễn ở bên phải. '
                    'Nhấp đúp vào nhân viên để xem các tùy chọn quản lý thêm.' if staff else
                    'Danh sách tài khoản khách đã đăng ký online — chỉ xem, không sửa hay xóa. '
@@ -49,17 +51,18 @@ class AdminScreenMixin:
                     ('ID', 'Tài khoản / Họ tên', 'Gmail', 'SĐT', 'Trạng thái'))
         weights = (0, 2, 2, 1, 1, 2) if staff else (0, 2, 2, 1, 1)
         widths = (28, 105, 125, 68, 90, 192) if staff else (30, 140, 175, 105, 100)
-        table_head = tk.Frame(panel, bg='#EAF0F7', padx=10, pady=12)
+        table_head = tk.Frame(panel, bg=PANEL_TINT, padx=10, pady=12)
         table_head.pack(fill='x')
         self._account_grid_columns(table_head, weights, widths)
         for i, heading in enumerate(headings):
-            tk.Label(table_head, text=heading, bg='#EAF0F7', fg='#40566D',
-                     font=(FONT, 9, 'bold'), anchor='w').grid(row=0, column=i, sticky='ew', padx=6)
+            tk.Label(table_head, text=heading, bg=PANEL_TINT, fg=NAVY,
+                     font=(SEMIBOLD, 10), anchor='w').grid(row=0, column=i, sticky='ew', padx=6)
 
         holder = tk.Frame(panel, bg=WHITE)
         holder.pack(fill='both', expand=True)
         scrollbar = ttk.Scrollbar(holder, orient='vertical')
         scrollbar.pack(side='right', fill='y')
+        table_head.pack_configure(padx=(0, scrollbar.winfo_reqwidth()))
         canvas = tk.Canvas(holder, bg=WHITE, highlightthickness=0, bd=0,
                            yscrollcommand=scrollbar.set)
         canvas.pack(side='left', fill='both', expand=True)
@@ -71,13 +74,13 @@ class AdminScreenMixin:
         canvas.bind('<Configure>', lambda event: canvas.itemconfigure(window, width=event.width))
 
         for index, account in enumerate(self.rows):
-            bg = WHITE if index % 2 == 0 else '#F6F9FC'
-            line = tk.Frame(content, bg=bg, padx=10, pady=15)
+            bg = WHITE if index % 2 == 0 else BACKGROUND
+            line = tk.Frame(content, bg=bg, padx=10, pady=12)
             line.pack(fill='x')
             self._account_grid_columns(line, weights, widths)
             def cell(column, content_text, bold=False, color=INK):
                 label = tk.Label(line, text=content_text, bg=bg, fg=color,
-                                 font=(FONT, 10, 'bold' if bold else 'normal'),
+                                 font=(SEMIBOLD if bold else FONT, 10),
                                  anchor='w', justify='left',
                                  wraplength=155 if column in (1, 2) else 120)
                 label.grid(row=0, column=column, sticky='ew', padx=6)
@@ -89,7 +92,7 @@ class AdminScreenMixin:
             cell(2, account['email'] or 'Chưa liên kết Gmail')
             cell(3, account['role'] if staff else account['phone'])
             cell(4, account['account_status'],
-                 color='#B35C56' if not account['active'] else '#32725D')
+                 color=DANGER if not account['active'] else SUCCESS)
             if staff:
                 buttons = tk.Frame(line, bg=bg)
                 buttons.grid(row=0, column=5, sticky='e', padx=5)
@@ -104,10 +107,11 @@ class AdminScreenMixin:
                               command=lambda action=callback: self._safe(action),
                               state='disabled' if is_self or (archived and not danger) else 'normal',
                               cursor='hand2', relief='flat', bd=0,
-                              bg='#FCEBEC' if danger else '#E9EFF7',
-                              fg='#AE4E56' if danger else NAVY,
-                              activebackground='#E7D1D4' if danger else '#DDE8F4',
-                              font=(FONT, 9, 'bold'), padx=8, pady=8).pack(
+                              bg=DANGER_TINT if danger else PANEL_TINT,
+                              fg=DANGER if danger else NAVY, disabledforeground=MUTED,
+                              activebackground='#f7dde1' if danger else SIDEBAR_HOVER,
+                              activeforeground=DANGER if danger else NAVY,
+                              font=(SEMIBOLD, 9), padx=9, pady=7).pack(
                                   side='left', padx=(0, 6))
 
         def wheel(event):

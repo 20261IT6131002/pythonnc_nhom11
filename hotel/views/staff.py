@@ -15,8 +15,9 @@ from hotel.views.screens.chat import StaffChatScreenMixin
 import tkinter as tk
 from tkinter import ttk
 
-from hotel.views.components.theme import (
-    BACKGROUND, EDGE, FONT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, text,
+from hotel.views.operations_theme import (
+    BACKGROUND, DEEP, EDGE, GOLD_LIGHT, INK, MUTED, NAVY, SEMIBOLD, WHITE,
+    install_staff_theme, restore_staff_theme, text,
 )
 from hotel.views.components.widget_helpers import add_tree, error, success
 from hotel.views.components.sidebar import build_sidebar
@@ -24,47 +25,96 @@ from hotel.views.components.notifications import open_center
 from hotel.views.pages import PAGE_DESCRIPTIONS, TABLE_COLUMNS, TAB_NAMES
 
 
+class _ActionBar(ttk.Frame):
+    """Keep all table actions reachable as the workspace gets narrower."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.buttons = []
+        self.bind('<Configure>', self._arrange)
+
+    def add(self, button):
+        self.buttons.append(button)
+        self._arrange()
+
+    def _arrange(self, _event=None):
+        available = self.winfo_width()
+        if available <= 1 or not self.buttons:
+            return
+        x = y = line_height = 0
+        for button in self.buttons:
+            width, height = button.winfo_reqwidth(), button.winfo_reqheight()
+            if x and x + width > available:
+                x, y, line_height = 0, y + line_height + 6, 0
+            button.place(x=x, y=y, width=min(width, available), height=height)
+            x += width + 8
+            line_height = max(line_height, height)
+        wanted = y + line_height
+        if int(self.cget('height')) != wanted:
+            self.configure(height=wanted)
+
+
 class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, RoomsScreenMixin,
                 CustomersScreenMixin, ServicesScreenMixin, PromotionsScreenMixin, BookingsScreenMixin,
                 BillingScreenMixin, AdminScreenMixin, StaffChatScreenMixin, tk.Frame):
     def __init__(self, parent, controller, app):
         super().__init__(parent, bg=BACKGROUND)
+        self._previous_theme = install_staff_theme(self)
         self.c, self.app = controller, app
         self.admin = controller.user['role'] == 'admin'
         self.account_kind = 'staff'
         self.current_tab = 'dashboard'
         self._page_back_stack = []
         self._current_page_callback = None
-        self.tabs = [name for name in TAB_NAMES if self.admin or name not in
-                     ('reports', 'users', 'links', 'logs', 'settings')]
+        hidden_tabs = ('service_orders',) if self.admin else ('reports', 'users', 'links', 'logs', 'settings')
+        self.tabs = [name for name in TAB_NAMES if name not in hidden_tabs]
         self.nav_buttons = build_sidebar(self, app, self.tabs)
 
         main = tk.Frame(self, bg=BACKGROUND)
         main.pack(side='left', fill='both', expand=True)
-        header = tk.Frame(main, bg=WHITE, height=70, highlightthickness=1,
-                          highlightbackground=EDGE)
-        header.pack(fill='x')
-        header.pack_propagate(False)
-        text(header, 'Quản trị khách sạn' if self.admin else 'Quầy lễ tân', 12, NAVY, WHITE,
-             'bold').pack(side='left', padx=32)
-        tk.Button(header, text='← Quay lại', command=self._go_back,
-                  bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
-                  font=('Segoe UI', 10, 'bold')).pack(side='left')
-        tk.Button(header, text='Đăng xuất', command=app.show_login,
-                  bg=WHITE, fg='#c45c60', bd=0, cursor='hand2',
-                  font=(FONT, 10, 'bold')).pack(side='right', padx=(0, 32))
-        tk.Button(header, text='Tài khoản của tôi', command=app.account_menu,
-                  bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
-                  font=(FONT, 10, 'bold')).pack(side='right', padx=(0, 16))
-        tk.Button(header, text='Thông báo', command=lambda: self._safe(lambda: open_center(self,self.c)), bg=WHITE, fg=NAVY, bd=0, cursor='hand2', font=(FONT,10,'bold')).pack(side='right',padx=(0,8))
-        user = controller.user
-        text(header, f"{user['name']}  ·  {'Quản trị' if self.admin else 'Lễ tân'}", 10, INK, WHITE,
-             'bold').pack(side='right', padx=16)
+        self._staff_header(main)
         self.body = ttk.Frame(main, padding=(20, 16), style='Page.TFrame')
         self.body.pack(fill='both', expand=True)
         self.tree = None
         self.rows = []
         self.render('dashboard')
+
+    def destroy(self):
+        restore_staff_theme(self, self._previous_theme)
+        super().destroy()
+
+    def _staff_header(self, parent):
+        header = tk.Frame(parent, bg=WHITE, padx=18, pady=10, highlightthickness=1,
+                          highlightbackground=EDGE)
+        header.pack(fill='x')
+        heading = 'Quản trị khách sạn' if self.admin else 'Quầy lễ tân'
+        text(header, heading, 14, NAVY, WHITE, 'bold').pack(side='left', padx=(0, 12))
+        ttk.Button(header, text='← Quay lại', command=self._go_back).pack(side='left')
+        ttk.Button(header, text='Đăng xuất', command=self.app.show_login,
+                   style='Danger.TButton').pack(side='right')
+        ttk.Button(header, text='Tài khoản của tôi', command=self.app.account_menu).pack(side='right', padx=8)
+        ttk.Button(header, text='Thông báo', command=lambda: self._safe(lambda: open_center(self, self.c))).pack(
+            side='right')
+        name = self.c.user['name']
+        caption = name if len(name) <= 24 else f'{name[:23]}…'
+        text(header, caption, 10, INK, WHITE, 'bold').pack(side='right', padx=12)
+
+    def _page_heading(self, title, description, *, dashboard=False):
+        if dashboard:
+            from hotel.views.customer.home import photo_background
+            banner = tk.Frame(self.body, bg=DEEP, height=99)
+            banner.pack(fill='x', pady=(0, 14))
+            banner.pack_propagate(False)
+            image = photo_background(banner)
+            image.create_text(20, 18, text=title, fill=WHITE, anchor='nw', font=(SEMIBOLD, 24))
+            subtitle = image.create_text(22, 61, text=description, fill=GOLD_LIGHT, anchor='nw',
+                                         font=(SEMIBOLD, 10))
+            image.bind('<Configure>', lambda event: image.itemconfigure(subtitle, width=max(1, event.width - 44)),
+                       add='+')
+            return
+        text(self.body, title, 24, NAVY, BACKGROUND, 'bold').pack(anchor='w')
+        text(self.body, description, 10, MUTED, BACKGROUND, wraplength=740, justify='left').pack(
+            anchor='w', pady=(5, 14))
 
     def _on_nav(self, tab):
         if self.admin:
@@ -73,6 +123,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._desk_advanced = False
         if tab != self.current_tab:
             self._push_current_page()
+            if tab == 'services':
+                self.service_category_id = None
         self.current_tab = tab
         self.render(tab)
 
@@ -100,13 +152,10 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._admin_nav_sync(tab)
         self._current_page_callback = lambda tab=tab: self.render(tab)
         for key, button in self.nav_buttons.items():
-            button.configure(bg=SIDEBAR_HOVER if key == tab else SIDEBAR,
-                             fg=WHITE if key == tab else '#c3d4e2')
+            button.set_selected(key == tab)
         for child in self.body.winfo_children():
             child.destroy()
         self.tree, self.rows = None, []
-        text(self.body, 'BẢNG ĐIỀU KHIỂN' if tab == 'dashboard' else TAB_NAMES[tab].upper(),
-             9, '#a68255', BACKGROUND, 'bold').pack(anchor='w', pady=(1, 7))
         title = ('Tổng quan khách sạn' if self.admin else 'Công việc hôm nay') if tab == 'dashboard' else TAB_NAMES[tab]
         if self.admin and tab == 'bookings':
             title = 'Đặt phòng & lưu trú'
@@ -114,9 +163,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             title = 'Trợ lý quản trị'
         if not self.admin and tab == 'chat':
             title = 'Trợ lý lễ tân'
-        text(self.body, title, 23, NAVY, BACKGROUND, 'bold').pack(anchor='w')
-        text(self.body, PAGE_DESCRIPTIONS[tab], 10, MUTED, BACKGROUND).pack(
-            anchor='w', pady=(5, 12))
+        self._page_heading(title, PAGE_DESCRIPTIONS[tab], dashboard=(tab == 'dashboard'))
         try:
             if tab == 'dashboard':
                 if self.admin:
@@ -151,6 +198,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
                 self._chat()
             elif tab == 'customers':
                 self._customers_tab()
+            elif tab == 'services':
+                self._services_tab()
             elif tab == 'service_orders':
                 self._service_orders_tab()
             else:
@@ -158,9 +207,13 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         except Exception as exc:
             error(self, exc)
 
-    def _button(self, bar, text, callback, primary=False):
-        return ttk.Button(bar, text=text, command=lambda: self._safe(callback),
-                          style='Accent.TButton' if primary else 'TButton').pack(side='left', padx=(0, 8))
+    def _button(self, bar, text, callback, primary=False, *, danger=False):
+        style = 'Danger.TButton' if danger else ('Accent.TButton' if primary else 'TButton')
+        button = ttk.Button(bar, text=text, command=lambda: self._safe(callback), style=style)
+        if isinstance(bar, _ActionBar):
+            bar.add(button)
+        else:
+            button.pack(side='left', padx=(0, 8))
 
     def _safe(self, fn):
         try:
@@ -181,14 +234,14 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
 
     def _table_tab(self, tab):
         loaders = {'customers': lambda: self.c.search_customers(getattr(self, 'customer_query', '')),
-                   'staying': self.c.staying_customers, 'services': self.c.service_catalog,
+                   'staying': self.c.staying_customers,
                    'service_orders': lambda: self.c.service_orders(**getattr(self, 'service_order_filters', {})),
                    'promotions': self.c.promotions}
         self.rows = loaders[tab]() if tab in loaders else self.c.table(tab)
         panel = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE,
                          highlightthickness=1, padx=16, pady=16)
         panel.pack(fill='both', expand=True)
-        bar = ttk.Frame(panel)
+        bar = _ActionBar(panel)
         bar.pack(fill='x', pady=(0, 10))
         self._button(bar, 'Làm mới', lambda: self.render())
         if tab == 'bookings':
@@ -224,34 +277,27 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(bar, 'Đổi phòng', self._transfer_booking_room)
             self._button(bar, 'Khách không đến', self._mark_no_show)
             self._button(bar, 'Thao tác khác', self._status)
-            self._button(bar, 'Thêm dịch vụ', self._usage)
             self._button(bar, 'Chốt hóa đơn', self._invoice)
-            extra = ttk.Frame(panel)
+            extra = _ActionBar(panel)
             extra.pack(fill='x', pady=(0, 8))
             self._button(extra, 'Người lưu trú', self._booking_guests)
-            self._button(extra, 'Yêu cầu dịch vụ', lambda: self._request_service(True))
             self._button(extra, 'Áp dụng khuyến mãi', self._apply_promotion)
             self._button(extra, 'Ghi nhận đặt cọc', self._booking_deposit)
             self._button(extra, 'Đối soát online', self._review_online_payment, True)
             self._button(extra, 'Hoàn tiền', self._booking_refund)
         elif tab == 'staying':
             self._button(bar, 'Danh sách người lưu trú', self._booking_guests, True)
-            self._button(bar, 'Yêu cầu dịch vụ', lambda: self._request_service(True))
             self._button(bar, 'Dịch vụ & chi phí', self._booking_service_details)
         elif tab == 'service_orders':
             self._button(bar, 'Tạo yêu cầu', self._request_service, True)
-            self._button(bar, 'Xác nhận', lambda: self._service_order_status('confirmed'))
             self._button(bar, 'Hoàn thành', lambda: self._service_order_status('completed'))
-            self._button(bar, 'Hủy yêu cầu', lambda: self._service_order_status('cancelled'))
-            details_bar = ttk.Frame(panel)
-            details_bar.pack(fill='x', pady=(0, 8))
-            self._button(details_bar, 'Chi tiết theo đơn', lambda: self._booking_service_details(True))
+            self._button(bar, 'Hủy yêu cầu', lambda: self._service_order_status('cancelled'), danger=True)
+            self._button(bar, 'Chi tiết theo đơn', lambda: self._booking_service_details(True))
+            ttk.Label(panel, text=f'Đang hiển thị {len(self.rows)} yêu cầu, tối đa 500 dòng theo bộ lọc.').pack(
+                side='bottom', anchor='w', pady=(6, 0))
         elif tab == 'promotions' and self.admin:
             self._button(bar, 'Thêm khuyến mãi', self._edit_promotion, True)
             self._button(bar, 'Sửa / bật tắt', lambda: self._edit_promotion(True))
-        elif tab == 'services' and self.admin:
-            self._button(bar, 'Thêm dịch vụ', lambda: self._edit_service(False), True)
-            self._button(bar, 'Sửa / bật tắt', lambda: self._edit_service(True))
         elif tab == 'deposits':
             self._button(bar, 'Thu tiền cọc', self._record_deposit, True)
             self._button(bar, 'Đối soát online', self._review_online_payment, True)
@@ -334,9 +380,6 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             apply_filter()
         else:
             self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows)
-        if tab == 'service_orders':
-            ttk.Label(panel, text=f'Đang hiển thị {len(self.rows)} yêu cầu, tối đa 500 dòng theo bộ lọc.').pack(
-                anchor='w', pady=(6, 0))
 
 
 

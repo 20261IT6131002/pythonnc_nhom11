@@ -14,7 +14,7 @@ class CustomerProfileMixin:
             anchor='w', pady=(0, 12))
         solid_button(section, 'Áp dụng mã khuyến mãi', self.apply_customer_promotion, light=True).pack(
             anchor='w', pady=(0, 12))
-        solid_button(section, 'Đăng ký / xem yêu cầu dịch vụ', self.show_services, light=True).pack(
+        solid_button(section, 'Xem danh mục dịch vụ', self.show_services, light=True).pack(
             anchor='w', pady=(0, 12))
         solid_button(section, 'Xem dịch vụ & chi phí theo đơn', self.customer_booking_costs, light=True).pack(
             anchor='w', pady=(0, 12))

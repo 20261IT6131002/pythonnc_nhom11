@@ -1,8 +1,9 @@
 """Thanh menu trái dùng chung cho trang quản trị và lễ tân."""
 import tkinter as tk
+from tkinter import ttk
 
-from hotel.views.components.theme import (
-    FONT, SIDEBAR, SIDEBAR_HOVER, WHITE, brand,
+from hotel.views.operations_theme import (
+    ACCENT, ACCENT_HOVER, EDGE, NAVY, SEMIBOLD, SIDEBAR, SIDEBAR_HOVER, WHITE, brand,
 )
 
 
@@ -15,50 +16,47 @@ NAV_GROUPS = [
 ]
 
 
+class SidebarPageButton(tk.Button):
+    """An outlined page action with a clear selected and keyboard focus state."""
+
+    def __init__(self, parent, text, command, *, nested=False):
+        super().__init__(parent, command=command, anchor='w', cursor='hand2',
+                         font=(SEMIBOLD, 10), padx=12 if nested else 8, pady=5,
+                         relief='flat', bd=0, highlightthickness=1,
+                         highlightcolor=ACCENT_HOVER, takefocus=True)
+        self._page_text = text
+        self.set_selected(False)
+
+    def set_selected(self, selected):
+        self.configure(text=f"{'●' if selected else '›'}  {self._page_text}",
+                       bg=ACCENT if selected else WHITE, fg=WHITE if selected else NAVY,
+                       activebackground=ACCENT_HOVER if selected else SIDEBAR_HOVER,
+                       activeforeground=WHITE if selected else NAVY,
+                       highlightbackground=ACCENT if selected else '#a7c5d7')
+
+
 def build_sidebar(view, app, allowed_tabs):
     """Sidebar có vùng menu cuộn, phù hợp cả màn hình laptop thấp."""
     if getattr(view, 'admin', False):
         from hotel.views.admin.admin_workspace import build_admin_sidebar
         return build_admin_sidebar(view, app, allowed_tabs)
-    left = tk.Frame(view, bg=SIDEBAR, width=228)
+    left = tk.Frame(view, bg=SIDEBAR, width=228, highlightbackground=EDGE, highlightthickness=1)
     left.pack(side='left', fill='y')
     left.pack_propagate(False)
-    logo = brand(left, on_dark=True)
+    logo = brand(left, tagline='HOTEL & RESORT')
     logo.pack(anchor='w', padx=20, pady=(18, 16))
-    tk.Frame(left, bg='#3c5970', height=1).pack(fill='x', padx=16, pady=(0, 8))
+    tk.Frame(left, bg=EDGE, height=1).pack(fill='x', padx=16, pady=(0, 8))
     buttons = {}
 
-    # Admin must always see the employee management action even if the lower
-    # navigation groups are below the visible edge of the window.
-    if 'users' in allowed_tabs:
-        tk.Label(left, text='QUẢN TRỊ NHANH', fg='#a8bfce', bg=SIDEBAR,
-                 font=(FONT, 9, 'bold'), anchor='w').pack(
-                     fill='x', padx=24, pady=(7, 5))
-        employee_button = tk.Button(
-            left, text='♧   Tài khoản',
-            font=(FONT, 10, 'bold'), bg=SIDEBAR, fg='#e8c28f',
-            activebackground=SIDEBAR_HOVER, activeforeground=WHITE,
-            relief='flat', bd=0, anchor='w', cursor='hand2',
-            padx=19, pady=11, command=lambda: view._on_nav('users'))
-        employee_button.pack(fill='x', padx=10, pady=(0, 8))
-        buttons['users'] = employee_button
-
-    # Keep the brand, employee shortcut and footer fixed; only the navigation
-    # groups scroll. A Scrollbar is also visible for touchpad users.
+    # The brand and footer stay in place as the navigation groups scroll.
     footer = tk.Frame(left, bg=SIDEBAR)
     footer.pack(side='bottom', fill='x', pady=(5, 10))
-    tk.Frame(footer, bg='#3c5970', height=1).pack(fill='x', padx=16, pady=(0, 6))
-    tk.Button(footer, text='↗   Trang khách hàng', command=app.show_guest,
-              bg=SIDEBAR, fg='#c3d4e2', activebackground=SIDEBAR_HOVER,
-              activeforeground=WHITE, relief='flat', bd=0, cursor='hand2',
-              font=(FONT, 10, 'bold'), anchor='w', padx=19, pady=9).pack(
-                  fill='x', padx=10)
+    tk.Frame(footer, bg=EDGE, height=1).pack(fill='x', padx=16, pady=(0, 6))
+    SidebarPageButton(footer, 'Trang khách hàng', app.show_guest).pack(fill='x', padx=10)
 
     viewport = tk.Frame(left, bg=SIDEBAR)
     viewport.pack(fill='both', expand=True)
-    scrollbar = tk.Scrollbar(viewport, orient='vertical', width=11,
-                             bg=SIDEBAR_HOVER, troughcolor=SIDEBAR,
-                             activebackground='#57748a', relief='flat', bd=0)
+    scrollbar = ttk.Scrollbar(viewport, orient='vertical')
     scrollbar.pack(side='right', fill='y')
     canvas = tk.Canvas(viewport, bg=SIDEBAR, highlightthickness=0,
                        borderwidth=0, yscrollcommand=scrollbar.set)
@@ -76,16 +74,14 @@ def build_sidebar(view, app, allowed_tabs):
                    if key in allowed_tabs and key != 'users']
         if not entries:
             continue
-        tk.Label(content, text=heading, fg='#7e9db6', bg=SIDEBAR,
-                 font=(FONT, 9, 'bold'), anchor='w').pack(fill='x', padx=25,
-                                                         pady=(7, 3))
+        group_title = tk.Frame(content, bg=SIDEBAR)
+        group_title.pack(fill='x', padx=12, pady=(10, 4))
+        tk.Label(group_title, text=heading, fg=NAVY, bg=SIDEBAR,
+                 font=(SEMIBOLD, 9, 'bold')).pack(side='left')
+        tk.Frame(group_title, bg=EDGE, height=1).pack(side='left', fill='x', expand=True, padx=(8, 0))
         for key, label in entries:
-            button = tk.Button(content, text=label, font=(FONT, 10, 'bold'),
-                               bg=SIDEBAR, fg='#c3d4e2', activebackground=SIDEBAR_HOVER,
-                               activeforeground=WHITE, relief='flat', bd=0, anchor='w',
-                               cursor='hand2', padx=14, pady=5,
-                               command=lambda tab=key: view._on_nav(tab))
-            button.pack(fill='x', padx=10, pady=1)
+            button = SidebarPageButton(content, label, lambda tab=key: view._on_nav(tab))
+            button.pack(fill='x', padx=10, pady=2)
             buttons[key] = button
 
     def scroll_menu(event):

@@ -1,29 +1,43 @@
 from __future__ import annotations
-from datetime import date, timedelta
-from pathlib import Path
 from sqlalchemy import select
-from hotel.models.entities import (AuditLog, Booking, Customer, HotelService, Invoice, Room, RoomType, User)
-from hotel.repositories.catalog import HotelRepository
-from hotel.services import business, catalog, chatbot, pdf_service
-from hotel.services.security import verify_password
+from sqlalchemy.orm import joinedload, selectinload
 from hotel.controllers.utils import vnd
-from hotel.models.customer_services import ServiceDetails
+from hotel.models.entities import Booking, BookingRoom, HotelService
 from hotel.repositories.services import ServiceRepository
-from hotel.services import service_orders
+from hotel.services import business, catalog, service_categories, service_orders
 
 
 class ServicesControllerMixin:
+    @staticmethod
+    def _locked_service(db, row_id):
+        service = db.scalar(select(HotelService).where(HotelService.id == int(row_id)).with_for_update())
+        if service is None:
+            raise ValueError('Dịch vụ không tồn tại.')
+        return service
+
+    def service_categories(self):
+        with self._session() as db:
+            self._require_staff(db)
+            return [{'id': row.id, 'name': row.name} for row in ServiceRepository(db).categories()]
+
+    def save_service_category(self, name, row_id=None):
+        with self._session(read_committed=True) as db:
+            actor = self._require_staff(db, admin=True)
+            return service_categories.save_category(db, actor, name, row_id)
+
     def save_service(self, values, row_id=None):
         with self._session(read_committed=True) as db:
             actor = self._require_staff(db, admin=True)
-            service = None
-            if row_id:
-                service = db.scalar(select(HotelService).where(HotelService.id == int(row_id)).with_for_update())
-                if service is None:
-                    raise ValueError('Dịch vụ không tồn tại.')
+            service = self._locked_service(db, row_id) if row_id is not None else None
             details = {key: values[key] for key in service_orders.details_values(None) if key in values}
             return catalog.save_service(db, actor, service,
-                values['name'], values['price'], values.get('active', True), **details)
+                values['name'], values['price'], values.get('active', True),
+                category_id=values.get('category_id'), category=values.get('category'), **details)
+
+    def delete_service(self, row_id):
+        with self._session(read_committed=True) as db:
+            actor = self._require_staff(db, admin=True)
+            catalog.delete_service(db, actor, self._locked_service(db, row_id))
 
     def add_usage(self, booking_id, service_id, quantity):
         with self._session() as db:
@@ -35,35 +49,37 @@ class ServicesControllerMixin:
         with self._session() as db:
             if not public:
                 self._require_staff(db)
-            details = {row.service_id: row for row in db.scalars(select(ServiceDetails)).all()}
-            return [dict(id=row.id, name=row.name, price=str(row.price), active=row.active,
-                         schedule_label='Có' if details.get(row.id) and details[row.id].requires_schedule else 'Không',
-                         **service_orders.details_values(details.get(row.id)))
-                    for row in HotelRepository(db).services() if row.active or not public]
+            return [dict(id=row.id, name=row.name, price=str(row.price), price_label=vnd(row.price),
+                         active=row.active, category_id=category.id if category else None,
+                         category=category.name if category else service_categories.legacy_category(
+                             row.name, details.category if details else None),
+                         schedule_label='Có' if details and details.requires_schedule else 'Không',
+                         **service_orders.details_values(details))
+                    for row, details, category in ServiceRepository(db).catalog(active_only=public)]
 
     def service_bookings(self):
         with self._session() as db:
             user = self._require_user(db)
-            if user.role != 'customer':
-                self._require_staff(db)
-            query = select(Booking).join(Customer).where(Booking.status == 'checked_in')
-            if user.role == 'customer':
-                query = query.where(Customer.user_id == user.id)
-            return [{'id': row.id, 'code': row.code, 'room': row.room.number,
-                     'customer': row.customer.full_name} for row in db.scalars(query).all()
-                    if row.invoice is None]
+            service_orders.require_request_access(user)
+            query = select(Booking).where(Booking.status == 'checked_in', ~Booking.invoice.has()).options(
+                joinedload(Booking.customer), joinedload(Booking.room),
+                selectinload(Booking.room_assignments).joinedload(BookingRoom.room))
+            rows = [{'id': row.id, 'code': row.code, 'room': room.number,
+                     'customer': row.customer.full_name}
+                    for row in db.scalars(query) for room in service_orders.service_rooms(row)]
+            return sorted(rows, key=lambda row: (row['room'], row['code']))
 
-    def request_service(self, booking_id, service_id, quantity, *, scheduled_at='', notes='', request_token=None):
+    def request_service(self, booking_id, service_id, quantity, *, room_number=None,
+                        scheduled_at='', notes='', request_token=None):
         with self._session(read_committed=True) as db:
             user = self._require_user(db)
             return service_orders.request_service(db, booking_id, service_id, quantity, user.id,
-                scheduled_at=scheduled_at, notes=notes, request_token=request_token)
+                room_number=room_number, scheduled_at=scheduled_at, notes=notes, request_token=request_token)
 
     def service_orders(self, booking_id=None, *, query='', status='', date_from='', date_to=''):
         with self._session() as db:
             user = self._require_user(db)
-            if user.role != 'customer':
-                self._require_staff(db)
+            service_orders.require_request_access(user)
             filters = service_orders.order_filters(query, status, date_from, date_to)
             return [{'id': row.id, 'booking_id': row.booking_id, 'code': code, 'customer': name,
                      'room': room, 'created_at': service_orders.local_timestamp(row.created_at),

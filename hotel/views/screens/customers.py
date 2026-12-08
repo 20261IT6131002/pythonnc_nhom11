@@ -1,9 +1,8 @@
 from __future__ import annotations
 import tkinter as tk
-from datetime import date, timedelta
-from tkinter import ttk, filedialog
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
+from tkinter import ttk
+from hotel.views.operations_theme import BACKGROUND, EDGE, MUTED, NAVY, WHITE, text
+from hotel.views.components.widget_helpers import add_tree, center_dialog, form_dialog
 from hotel.views.components.service_details import show_booking_services
 
 
@@ -32,12 +31,13 @@ class CustomersScreenMixin:
         detail = self.c.customer_details(self._chosen()['id'])
         dialog = tk.Toplevel(self)
         dialog.title(f"Lịch sử khách {detail['id']} — {detail['name']}")
-        dialog.geometry('980x530')
+        dialog.configure(bg=BACKGROUND)
         dialog.transient(self.winfo_toplevel())
-        panel = ttk.Frame(dialog, padding=18)
-        panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text=f"{detail['booking_count']} đơn · {detail['stay_count']} lượt lưu trú · "
-                  f"Đã thanh toán {detail['paid_total']}", style='FormTitle.TLabel').pack(anchor='w')
+        panel = tk.Frame(dialog, bg=WHITE, padx=18, pady=18, highlightbackground=EDGE, highlightthickness=1)
+        panel.pack(fill='both', expand=True, padx=14, pady=14)
+        text(panel, detail['name'], 17, NAVY, WHITE, 'bold').pack(anchor='w')
+        text(panel, f"{detail['booking_count']} đơn · {detail['stay_count']} lượt lưu trú · "
+             f"Đã thanh toán {detail['paid_total']}", 10, MUTED, WHITE).pack(anchor='w', pady=(3, 0))
         tree = add_tree(panel, [('code', 'Mã đặt', 160), ('room', 'Phòng', 65),
                         ('checkin', 'Ngày nhận', 110), ('checkout', 'Ngày trả', 110),
                         ('status', 'Trạng thái', 120), ('checked_in_at', 'Nhận thực tế (UTC)', 180),
@@ -48,13 +48,16 @@ class CustomersScreenMixin:
                 raise ValueError('Chọn một đơn đặt phòng trong lịch sử.')
             show_booking_services(dialog, self.c, int(tree.selection()[0]))
 
-        ttk.Button(panel, text='Dịch vụ & chi phí của đơn', command=lambda: self._safe(services)).pack(
-            anchor='w', pady=(12, 0))
-        ttk.Button(panel, text='Đóng', command=dialog.destroy).pack(anchor='e', pady=(12, 0))
+        actions = ttk.Frame(panel)
+        actions.pack(fill='x', pady=(12, 0))
+        ttk.Button(actions, text='Dịch vụ & chi phí của đơn', command=lambda: self._safe(services),
+                   style='Accent.TButton').pack(side='left')
+        ttk.Button(actions, text='Đóng', command=dialog.destroy).pack(side='right')
+        center_dialog(dialog, 980, 530)
 
     def _customers_tab(self):
         query = tk.StringVar(value=getattr(self, 'customer_query', ''))
-        bar = ttk.Frame(self.body)
+        bar = tk.Frame(self.body, bg=WHITE, padx=12, pady=8, highlightbackground=EDGE, highlightthickness=1)
         bar.pack(fill='x', pady=(0, 12))
         ttk.Label(bar, text='Tên / SĐT / email / mã khách').pack(side='left', padx=(0, 8))
         entry = ttk.Entry(bar, textvariable=query, width=32)
@@ -72,10 +75,12 @@ class CustomersScreenMixin:
         booking = self._chosen()
         dialog = tk.Toplevel(self)
         dialog.title(f"Người lưu trú — {booking['code']} / Phòng {booking['room']}")
-        dialog.geometry('940x520')
+        dialog.configure(bg=BACKGROUND)
         dialog.transient(self.winfo_toplevel())
-        panel = ttk.Frame(dialog, padding=18)
-        panel.pack(fill='both', expand=True)
+        panel = tk.Frame(dialog, bg=WHITE, padx=18, pady=18, highlightbackground=EDGE, highlightthickness=1)
+        panel.pack(fill='both', expand=True, padx=14, pady=14)
+        text(panel, f"Phòng {booking['room']} · {booking['code']}", 17, NAVY, WHITE, 'bold').pack(
+            anchor='w', pady=(0, 12))
         bar = ttk.Frame(panel)
         bar.pack(fill='x')
         content = ttk.Frame(panel)
@@ -114,4 +119,6 @@ class CustomersScreenMixin:
 
         self._button(bar, 'Thêm người lưu trú', edit, True)
         self._button(bar, 'Sửa thông tin', lambda: edit(True))
+        ttk.Button(bar, text='Đóng', command=dialog.destroy).pack(side='right')
         load()
+        center_dialog(dialog, 940, 520)

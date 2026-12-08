@@ -13,7 +13,9 @@ import threading
 from datetime import date, timedelta
 import tkinter as tk
 from tkinter import ttk, simpledialog, filedialog, messagebox
+from hotel.views import operations_theme as ops
 from hotel.views.components.report_chart import ReportChart
+from hotel.views.components.widget_helpers import center_dialog
 
 
 NAVY = '#18354e'
@@ -36,7 +38,14 @@ EXAMPLES = {
 
 class ChatPanel(tk.Frame):
     def __init__(self, parent, controller, role='guest', login_callback=None, lookup_callback=None, **kwargs):
-        super().__init__(parent, bg=BACKGROUND, **kwargs)
+        self._staff = role in ('admin', 'receptionist')
+        self._background = ops.BACKGROUND if self._staff else BACKGROUND
+        self._navy = ops.NAVY if self._staff else NAVY
+        self._accent = ops.ACCENT if self._staff else ACCENT
+        self._muted = ops.MUTED if self._staff else MUTED
+        self._success = ops.SUCCESS if self._staff else '#147b55'
+        self._confirm_color = ops.ACCENT if self._staff else self._success
+        super().__init__(parent, bg=self._background, **kwargs)
         self.controller, self.role = controller, role
         self.login_callback = login_callback
         self.lookup_callback = lookup_callback
@@ -53,18 +62,25 @@ class ChatPanel(tk.Frame):
             self.after(250, self._resume_after_login)
 
     def _build(self):
+        background, navy, muted = self._background, self._navy, self._muted
+        heading_bg = ops.PANEL_TINT if self._staff else navy
+        heading_fg = navy if self._staff else WHITE
+        soft_button = {'bg': '#e5f4ff', 'fg': navy, 'activebackground': ops.SIDEBAR_HOVER,
+                       'relief': 'flat', 'bd': 0, 'padx': 8, 'pady': 4} if self._staff else (
+                       {'bg': WHITE, 'fg': navy, 'relief': 'groove', 'bd': 1})
         captions = {
             'guest': 'Trợ lý tư vấn phòng và dịch vụ GrandStay',
             'customer': 'Tư vấn, tìm phòng, đặt phòng, tra cứu đơn của bạn',
             'receptionist': 'Trợ lý lễ tân • Hỗ trợ công việc hằng ngày',
             'admin': 'Trợ lý quản trị khách sạn',
         }
-        header = tk.Frame(self, bg=NAVY, padx=16, pady=12)
+        header = tk.Frame(self, bg=heading_bg, padx=16, pady=12,
+                          highlightbackground=ops.EDGE, highlightthickness=1 if self._staff else 0)
         header.pack(side='top', fill='x')
-        tk.Label(header, text='✦ GrandStay Assistant', bg=NAVY, fg=WHITE,
-                 font=('Segoe UI', 15, 'bold')).pack(anchor='w')
-        tk.Label(header, text=captions.get(self.role, captions['guest']), bg=NAVY,
-                 fg='#c8dae8', font=('Segoe UI', 10)).pack(anchor='w', pady=(3, 0))
+        tk.Label(header, text='✦ GrandStay Assistant', bg=heading_bg, fg=heading_fg,
+                 font=(ops.SEMIBOLD, 15) if self._staff else ('Segoe UI', 15, 'bold')).pack(anchor='w')
+        tk.Label(header, text=captions.get(self.role, captions['guest']), bg=heading_bg,
+                 fg=muted if self._staff else '#c8dae8', font=('Segoe UI', 10)).pack(anchor='w', pady=(3, 0))
 
         # Pack bottom controls BEFORE the expanding transcript to prevent them
         # being cropped by Tk's geometry manager in small container windows.
@@ -74,62 +90,65 @@ class ChatPanel(tk.Frame):
         self.confirm_frame.pack(fill='x')
         prompt_bar = tk.Frame(bottom, bg=WHITE)
         prompt_bar.pack(fill='x')
-        self.entry = tk.Entry(prompt_bar, font=('Segoe UI', 11), bg=BACKGROUND,
-                              fg=NAVY, relief='solid', bd=1)
+        if self._staff:
+            self.entry = ttk.Entry(prompt_bar, font=(ops.FONT, 11))
+        else:
+            self.entry = tk.Entry(prompt_bar, font=('Segoe UI', 11), bg=background,
+                                  fg=navy, relief='solid', bd=1)
         self.entry.pack(side='left', fill='x', expand=True, ipady=8, padx=(0, 8))
         self.entry.bind('<Return>', self._return_key)
         self.send_button = tk.Button(prompt_bar, text='Gửi', command=self.send,
-                                     bg=ACCENT, fg=WHITE, activebackground='#08629f',
+                                     bg=self._accent, fg=WHITE,
+                                     activebackground=ops.ACCENT_HOVER if self._staff else '#08629f',
                                      activeforeground=WHITE, bd=0, padx=22, pady=9,
                                      font=('Segoe UI', 10, 'bold'), cursor='hand2')
         self.send_button.pack(side='right')
         self.status_text = tk.StringVar(value='Sẵn sàng • Enter để gửi tin nhắn')
         tk.Label(bottom, textvariable=self.status_text,
-                 bg=WHITE, fg=MUTED, font=('Segoe UI', 8),
+                 bg=WHITE, fg=muted, font=('Segoe UI', 8),
                  anchor='w').pack(fill='x', pady=(8, 0))
-        quick = tk.Frame(self, bg=BACKGROUND, padx=10, pady=7)
+        quick = tk.Frame(self, bg=background, padx=10, pady=7)
         quick.pack(side='top', fill='x')
         if self.role == 'admin':
             tk.Button(quick, text='Xuất báo cáo PDF', command=self.export_report,
-                      bg=WHITE, fg=NAVY, relief='groove', bd=1,
-                      cursor='hand2').pack(side='right', padx=(5, 0))
+                      cursor='hand2', **soft_button).pack(side='right', padx=(5, 0))
         tk.Button(quick, text='Lịch sử', command=self.show_history,
-                  bg=WHITE, fg=NAVY, relief='groove', bd=1, cursor='hand2').pack(side='right', padx=(5, 0))
+                  cursor='hand2', **soft_button).pack(side='right', padx=(5, 0))
         tk.Button(quick, text='Chat mới', command=self.new_chat,
-                  bg=WHITE, fg=NAVY, relief='groove', bd=1, cursor='hand2').pack(side='right')
+                  cursor='hand2', **soft_button).pack(side='right')
         if self.role in ('admin','receptionist'):
-            suggestions = tk.Frame(self, bg=BACKGROUND, padx=10, pady=3)
+            suggestions = tk.Frame(self, bg=background, padx=10, pady=3)
             suggestions.pack(side='top', fill='x')
         else:
             suggestions = quick
-        tk.Label(suggestions, text='Gợi ý:', bg=BACKGROUND, fg=MUTED,
+        tk.Label(suggestions, text='Gợi ý:', bg=background, fg=muted,
                  font=('Segoe UI', 9)).pack(side='left', padx=(0, 5))
         for text in EXAMPLES.get(self.role, [])[:(3 if self.role in ('admin','receptionist') else 2)]:
             shown = text if len(text) < 34 else text[:31] + '…'
             tk.Button(suggestions, text=shown, command=lambda value=text: self._preset(value),
-                      bg=WHITE, fg=NAVY, relief='groove', bd=1, cursor='hand2',
-                      font=('Segoe UI', 9)).pack(side='left', padx=3)
-        transcript = tk.Frame(self, bg=BACKGROUND)
+                      cursor='hand2', font=('Segoe UI', 9), **soft_button).pack(side='left', padx=3)
+        transcript = tk.Frame(self, bg=background)
         transcript.pack(side='top', fill='both', expand=True, padx=10, pady=7)
         scroll = ttk.Scrollbar(transcript, orient='vertical')
         scroll.pack(side='right', fill='y')
-        self.output = tk.Text(transcript, wrap='word', bg='#f8fafc', fg=NAVY,
+        self.output = tk.Text(transcript, wrap='word', bg=WHITE if self._staff else '#f8fafc', fg=navy,
                               font=('Segoe UI', 11), padx=15, pady=14,
-                              relief='flat', bd=0, state='disabled',
-                              yscrollcommand=scroll.set)
+                              relief='flat', bd=0, state='disabled', yscrollcommand=scroll.set)
+        if self._staff:
+            self.output.configure(highlightbackground=ops.EDGE, highlightthickness=1)
         self.output.pack(side='left', fill='both', expand=True)
         scroll.configure(command=self.output.yview)
-        self.output.tag_configure('person', foreground='#0c6da8', spacing1=12,
+        self.output.tag_configure('person', foreground=self._accent if self._staff else '#0c6da8', spacing1=12,
                                   justify='right', rmargin=10, font=('Segoe UI', 10, 'bold'))
-        self.output.tag_configure('bot', foreground=NAVY, spacing1=10, lmargin1=6,
+        self.output.tag_configure('bot', foreground=navy, spacing1=10, lmargin1=6,
                                   font=('Segoe UI', 10, 'bold'))
-        self.output.tag_configure('body', foreground='#283f53', spacing1=3, spacing3=5,
+        self.output.tag_configure('body', foreground=ops.INK if self._staff else '#283f53', spacing1=3, spacing3=5,
                                   lmargin1=6, lmargin2=6, rmargin=32)
-        self.output.tag_configure('person_body', foreground=NAVY, background='#e3effa',
+        self.output.tag_configure('person_body', foreground=navy, background=ops.GOLD_LIGHT if self._staff else '#e3effa',
                                   justify='right', spacing1=5, spacing3=5,
                                   lmargin1=48, lmargin2=48, rmargin=10)
         self.output.tag_configure('strong', font=('Segoe UI', 11, 'bold'))
-        self.output.tag_configure('booking_code', foreground='#147b55', font=('Segoe UI', 12, 'bold'))
+        self.output.tag_configure('booking_code', foreground=self._success, font=('Segoe UI', 12, 'bold'))
         greeting = ('Xin chào! Bạn muốn xem tình hình phòng, doanh thu hay hoạt động khách sạn hôm nay? Tôi có thể giúp bạn tổng hợp số liệu và vẽ biểu đồ.' if self.role == 'admin' else 'Xin chào! Mình là trợ lý GrandStay. Bạn có thể nói tự nhiên, ví dụ: tìm phòng cho 3 người, ngày mai ở 2 đêm. Mình sẽ kiểm tra phòng và giá thực tế của khách sạn.')
         if self.role == 'receptionist':
             greeting = 'Xin chào! Tôi có thể giúp bạn xem khách đến và đi, tìm phòng, lập đơn tại quầy hoặc kiểm tra yêu cầu đang chờ xử lý. Bạn cần hỗ trợ gì?'
@@ -241,30 +260,30 @@ class ChatPanel(tk.Frame):
             child.destroy()
         if not self.pending:
             if self.booking_code:
-                tk.Label(self.confirm_frame, text=('Mã yêu cầu: ' if self.payment_pending else 'Mã đặt phòng: ') + self.booking_code, bg=WHITE, fg=NAVY if self.payment_pending else '#147b55',
+                tk.Label(self.confirm_frame, text=('Mã yêu cầu: ' if self.payment_pending else 'Mã đặt phòng: ') + self.booking_code, bg=WHITE, fg=self._navy if self.payment_pending else self._success,
                          font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=(2,5))
                 tk.Button(self.confirm_frame, text='Sao chép mã', command=self._copy_booking_code,
-                          bg=BACKGROUND, fg=NAVY, bd=0, padx=12, pady=6, cursor='hand2').pack(side='left', padx=(0,7))
+                          bg=self._background, fg=self._navy, bd=0, padx=12, pady=6, cursor='hand2').pack(side='left', padx=(0,7))
                 if self.payment_pending:
-                    tk.Button(self.confirm_frame,text='Thanh toán →',command=self._open_payment,bg='#147b55',fg=WHITE,bd=0,padx=10,pady=6).pack(side='left',padx=(0,7))
+                    tk.Button(self.confirm_frame,text='Thanh toán →',command=self._open_payment,bg=self._confirm_color,fg=WHITE,bd=0,padx=10,pady=6).pack(side='left',padx=(0,7))
                 if self.lookup_callback:
                     tk.Button(self.confirm_frame, text='Tra cứu đặt phòng →', command=self._lookup_booking,
-                              bg=NAVY, fg=WHITE, bd=0, padx=12, pady=6, cursor='hand2').pack(side='left')
+                              bg=self._navy, fg=WHITE, bd=0, padx=12, pady=6, cursor='hand2').pack(side='left')
             return
         if self.pending.get('login_required'):
             tk.Label(self.confirm_frame, text='Cần đăng nhập/đăng ký trước khi đặt phòng:',
-                     bg=WHITE, fg=NAVY, font=('Segoe UI', 10, 'bold')).pack(anchor='w', pady=(3, 5))
+                     bg=WHITE, fg=self._navy, font=('Segoe UI', 10, 'bold')).pack(anchor='w', pady=(3, 5))
             tk.Button(self.confirm_frame, text='Đăng nhập / Đăng ký',
-                      command=self._go_login, bg='#147b55', fg=WHITE, bd=0,
+                      command=self._go_login, bg=self._confirm_color, fg=WHITE, bd=0,
                       padx=12, pady=6, cursor='hand2').pack(side='left')
             return
         tk.Label(self.confirm_frame, text=('Phòng đã chọn • Kiểm tra thông tin trước khi lưu' if self.pending.get('booking') else 'Hệ thống chỉ thực hiện sau khi bạn xác nhận:'),
-                 bg=WHITE, fg=NAVY, font=('Segoe UI', 10, 'bold')).pack(anchor='w', pady=(3, 5))
+                 bg=WHITE, fg=self._navy, font=('Segoe UI', 10, 'bold')).pack(anchor='w', pady=(3, 5))
         tk.Button(self.confirm_frame, text='✓ ' + self.pending.get('label','Xác nhận thao tác'),
-                  command=self.confirm, bg='#147b55', fg=WHITE, bd=0, padx=12, pady=6,
+                  command=self.confirm, bg=self._confirm_color, fg=WHITE, bd=0, padx=12, pady=6,
                   cursor='hand2').pack(side='left', padx=(0, 8))
         tk.Button(self.confirm_frame, text='Hủy yêu cầu', command=self.cancel,
-                  bg='#f4f6f8', fg=NAVY, bd=1, padx=12, pady=6,
+                  bg=self._background if self._staff else '#f4f6f8', fg=self._navy, bd=0 if self._staff else 1, padx=12, pady=6,
                   cursor='hand2').pack(side='left')
 
     def _go_login(self):
@@ -329,10 +348,14 @@ class ChatPanel(tk.Frame):
         dlg.transient(self.winfo_toplevel())
         dlg.configure(bg=WHITE)
         dlg.resizable(False, False)
-        head = tk.Frame(dlg, bg=NAVY, padx=20, pady=13)
+        head_bg = ops.BACKGROUND if self._staff else NAVY
+        head_fg = self._navy if self._staff else WHITE
+        head = tk.Frame(dlg, bg=head_bg, padx=20, pady=13)
         head.pack(fill='x')
-        tk.Label(head, text='Xác nhận đặt phòng', font=('Segoe UI', 15, 'bold'), fg=WHITE, bg=NAVY).pack(anchor='w')
-        tk.Label(head, text='Kiểm tra thông tin trước khi gửi yêu cầu', font=('Segoe UI', 10), fg='#c8dae8', bg=NAVY).pack(anchor='w', pady=(3,0))
+        tk.Label(head, text='Xác nhận đặt phòng', font=('Segoe UI', 15, 'bold'),
+                 fg=head_fg, bg=head_bg).pack(anchor='w')
+        tk.Label(head, text='Kiểm tra thông tin trước khi gửi yêu cầu', font=('Segoe UI', 10),
+                 fg=self._muted if self._staff else '#c8dae8', bg=head_bg).pack(anchor='w', pady=(3, 0))
         panel = tk.Frame(dlg, bg=WHITE, padx=20, pady=14)
         panel.pack(fill='both', expand=True)
         panel.columnconfigure(1, weight=1)
@@ -348,7 +371,7 @@ class ChatPanel(tk.Frame):
                 ('promotion_code','Mã khuyến mãi','',False),
                 ('notes','Ghi chú',quote.get('notes'),False)]
         for i,(key,label,value,readonly) in enumerate(rows):
-            tk.Label(panel, text=label, bg=WHITE, fg=NAVY, font=('Segoe UI',10)).grid(row=i,column=0,sticky='w',padx=(0,18),pady=5)
+            tk.Label(panel, text=label, bg=WHITE, fg=self._navy, font=('Segoe UI',10)).grid(row=i,column=0,sticky='w',padx=(0,18),pady=5)
             var = tk.StringVar(value=str(value or ''))
             fields[key] = var
             entry = ttk.Entry(panel,textvariable=var,width=34,state='readonly' if readonly else 'normal')
@@ -357,10 +380,10 @@ class ChatPanel(tk.Frame):
             total = f"{float(quote['total']):,.0f}".replace(',', '.') + ' đ'
         except (ValueError, TypeError, KeyError):
             total = 'Kiểm tra khi lưu'
-        tk.Label(panel,text='Tiền phòng dự kiến',bg=WHITE,fg=MUTED,font=('Segoe UI',10)).grid(row=9,column=0,sticky='w',pady=(10,2))
-        tk.Label(panel,text=total,bg=WHITE,fg=NAVY,font=('Segoe UI',14,'bold')).grid(row=9,column=1,sticky='e',pady=(10,2))
+        tk.Label(panel,text='Tiền phòng dự kiến',bg=WHITE,fg=self._muted,font=('Segoe UI',10)).grid(row=9,column=0,sticky='w',pady=(10,2))
+        tk.Label(panel,text=total,bg=WHITE,fg=self._navy,font=('Segoe UI',14,'bold')).grid(row=9,column=1,sticky='e',pady=(10,2))
         tk.Label(panel,text='Chưa trừ mã ưu đãi hoặc chi phí phát sinh. Đổi ngày/phòng bằng chat để nhận báo giá mới.',
-                 wraplength=370,justify='left',bg=WHITE,fg=MUTED,font=('Segoe UI',9)).grid(row=10,column=0,columnspan=2,sticky='w',pady=(5,12))
+                 wraplength=370,justify='left',bg=WHITE,fg=self._muted,font=('Segoe UI',9)).grid(row=10,column=0,columnspan=2,sticky='w',pady=(5,12))
         bar = tk.Frame(panel,bg=WHITE)
         bar.grid(row=11,column=0,columnspan=2,sticky='e')
         result = None
@@ -372,8 +395,8 @@ class ChatPanel(tk.Frame):
                 return
             result = values
             dlg.destroy()
-        tk.Button(bar,text='Quay lại',command=dlg.destroy,bg=BACKGROUND,fg=NAVY,bd=0,padx=16,pady=9,cursor='hand2').pack(side='left',padx=8)
-        tk.Button(bar,text='Xác nhận và đặt phòng',command=submit,bg='#147b55',fg=WHITE,bd=0,padx=16,pady=9,cursor='hand2',font=('Segoe UI',10,'bold')).pack(side='left')
+        tk.Button(bar,text='Quay lại',command=dlg.destroy,bg=self._background,fg=self._navy,bd=0,padx=16,pady=9,cursor='hand2').pack(side='left',padx=8)
+        tk.Button(bar,text='Xác nhận và đặt phòng',command=submit,bg=self._confirm_color,fg=WHITE,bd=0,padx=16,pady=9,cursor='hand2',font=('Segoe UI',10,'bold')).pack(side='left')
         dlg.bind('<Escape>',lambda _:dlg.destroy())
         dlg.update_idletasks()
         root = self.winfo_toplevel()
@@ -459,9 +482,18 @@ class ChatPanel(tk.Frame):
         popup.title('Lịch sử Chat – GrandStay')
         popup.geometry('370x390')
         popup.transient(self.winfo_toplevel())
-        tk.Label(popup, text='Chọn một cuộc trò chuyện để mở lại',
-                 font=('Segoe UI', 11, 'bold')).pack(pady=(13, 8))
-        listbox = tk.Listbox(popup, font=('Segoe UI', 10))
+        if self._staff:
+            popup.configure(bg=ops.BACKGROUND)
+            center_dialog(popup, 390, 390)
+            ops.text(popup, 'Chọn một cuộc trò chuyện để mở lại', 11, ops.NAVY,
+                     ops.BACKGROUND, 'bold').pack(pady=(13, 8))
+            listbox = tk.Listbox(popup, font=(ops.FONT, 10), bg=WHITE, fg=self._navy,
+                                 selectbackground=ops.SIDEBAR_HOVER, selectforeground=self._navy,
+                                 relief='flat', highlightbackground=ops.EDGE, highlightthickness=1)
+        else:
+            tk.Label(popup, text='Chọn một cuộc trò chuyện để mở lại',
+                     font=('Segoe UI', 11, 'bold')).pack(pady=(13, 8))
+            listbox = tk.Listbox(popup, font=('Segoe UI', 10))
         listbox.pack(fill='both', expand=True, padx=12, pady=7)
         for item in sessions:
             listbox.insert('end', item['when'])
@@ -488,7 +520,7 @@ class ChatPanel(tk.Frame):
             popup.destroy()
 
         tk.Button(popup, text='Mở cuộc trò chuyện', command=choose,
-                  bg=ACCENT, fg=WHITE, padx=13, pady=7).pack(pady=(0, 10))
+                  bg=self._accent, fg=WHITE, padx=13, pady=7).pack(pady=(0, 10))
 
     def new_chat(self):
         if self._busy:
