@@ -9,6 +9,8 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from hotel.models.common import hotel_local_time
+from hotel.services.business import assigned_room_numbers
 
 # Không nhúng font hệ thống vào ZIP; khi chạy tìm font Unicode của máy người dùng.
 def _font_name():
@@ -52,7 +54,7 @@ def invoice_pdf(invoice, customer_snapshot=None):
     rows = [
         ('Khách hàng', customer.full_name),
         ('Mã đặt phòng', b.code),
-        ('Phòng', b.room.number),
+        ('Phòng', assigned_room_numbers(b)),
         ('Ngày nhận / trả', f'{b.checkin_date:%d/%m/%Y} - {b.checkout_date:%d/%m/%Y}'),
         ('Tiền phòng và phụ phí lưu trú', f'{invoice.room_amount:,.0f} VND')
     ]
@@ -87,19 +89,22 @@ def invoice_pdf(invoice, customer_snapshot=None):
 
 
 def deposit_receipt_pdf(deposit, booking):
-    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ'}.get(deposit.method, deposit.method)
+    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ', 'vnpay': 'VNPay'}.get(deposit.method, deposit.method)
     recorder_name = deposit.recorder.full_name if deposit.recorder else 'Lễ tân'
+    room_label = (f"Phòng {assigned_room_numbers(booking)}"
+                  if len(getattr(booking, 'room_assignments', []) or []) > 1
+                  else f"Phòng {booking.room.number} ({booking.room.room_type.name})")
     rows = [
         ('Mã phiếu thu', f"DEP-{deposit.id}"),
         ('Mã đặt phòng', booking.code),
         ('Khách hàng', booking.customer.full_name if booking.customer else '-'),
         ('Số điện thoại', booking.customer.phone if booking.customer else '-'),
-        ('Phòng', f"Phòng {booking.room.number} ({booking.room.room_type.name})"),
+        ('Phòng', room_label),
         ('Thời gian lưu trú', f"{booking.checkin_date:%d/%m/%Y} → {booking.checkout_date:%d/%m/%Y}"),
         ('SỐ TIỀN ĐẶT CỌC', f"{deposit.amount:,.0f} VND"),
         ('Phương thức thu', method_name),
         ('Mã giao dịch / Ghi chú', deposit.reference or deposit.notes or 'Không có'),
-        ('Thời gian lập phiếu', deposit.created_at.strftime('%d/%m/%Y %H:%M')),
+        ('Thời gian lập phiếu', hotel_local_time(deposit.created_at).strftime('%d/%m/%Y %H:%M')),
         ('Người thu tiền', recorder_name),
     ]
     return _build('PHIẾU THU TIỀN ĐẶT CỌC - GRANDSTAY',
@@ -111,18 +116,18 @@ def deposit_receipt_pdf(deposit, booking):
 
 
 def refund_receipt_pdf(refund, booking):
-    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ'}.get(refund.method, refund.method)
+    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ', 'vnpay': 'VNPay'}.get(refund.method, refund.method)
     recorder_name = refund.recorder.full_name if refund.recorder else 'Nhân viên quản lý'
     rows = [
         ('Mã phiếu chi', f"REF-{refund.id}"),
         ('Mã đặt phòng', booking.code),
         ('Khách hàng', booking.customer.full_name if booking.customer else '-'),
         ('Số điện thoại', booking.customer.phone if booking.customer else '-'),
-        ('Phòng liên quan', f"Phòng {booking.room.number}"),
+        ('Phòng liên quan', f"Phòng {assigned_room_numbers(booking)}"),
         ('SỐ TIỀN HOÀN LẠI', f"{refund.amount:,.0f} VND"),
         ('Phương thức chi', method_name),
         ('Lý do hoàn tiền', refund.reason or 'Hoàn tiền theo chính sách khách sạn'),
-        ('Thời gian xử lý', refund.created_at.strftime('%d/%m/%Y %H:%M')),
+        ('Thời gian xử lý', hotel_local_time(refund.created_at).strftime('%d/%m/%Y %H:%M')),
         ('Người lập phiếu chi', recorder_name),
     ]
     return _build('PHIẾU CHI HOÀN TIỀN - GRANDSTAY',
@@ -157,6 +162,6 @@ def comprehensive_report_pdf(start, end, report):
 
 
 def report_pdf(start,end,payments,total):
-    rows=[(str(p.id),p.created_at.strftime('%d/%m/%Y'),p.invoice.booking.code,f'{p.amount:,.0f} VND') for p in payments]
+    rows=[(str(p.id),hotel_local_time(p.created_at).strftime('%d/%m/%Y'),p.invoice.booking.code,f'{p.amount:,.0f} VND') for p in payments]
     if not rows: rows=[('-','-','Không có giao dịch','0 VND')]
     return _build('BÁO CÁO DOANH THU - GRANDSTAY',('Mã TT','Ngày','Mã đặt phòng','Số tiền'),rows,[f'Kỳ báo cáo: {start:%d/%m/%Y} - {end:%d/%m/%Y}',f'Tổng tiền đã ghi nhận: {total:,.0f} VND'])

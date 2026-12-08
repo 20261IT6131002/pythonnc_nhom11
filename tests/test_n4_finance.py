@@ -385,3 +385,194 @@ def test_customer_lookup_finance_info(hotel, tmp_path):
     c.export_invoice(inv_id, cust_pdf, code=code, phone="0912345678")
     assert cust_pdf.is_file()
     assert cust_pdf.stat().st_size > 1000
+
+
+# =====================================================================
+# 7. KIỂM THỬ ĐỒNG BỘ SỐ LIỆU N3-N4, ĐA PHÒNG, HÓA ĐƠN CÁ NHÂN & GOM EMAIL
+# =====================================================================
+
+def test_n3_n4_spending_and_service_ledger_consistency(hotel):
+    c, factory = hotel
+    c.login('reception', 'StaffPass123')
+
+    start = date.today()
+    code = c.book({
+        'room_id': 1,
+        'name': 'Lê Thị Hoa',
+        'phone': '0911223344',
+        'email': 'hoa@example.com',
+        'checkin': str(start),
+        'checkout': str(start + timedelta(days=2)),
+        'guests': '2',
+    })
+    b_id = next(r['id'] for r in c.table('bookings') if r['code'] == code)
+    c.record_deposit(b_id, 500000, 'cash', reference='COC-500', send_email=False)
+    c.set_booking_status(b_id, 'checked_in')
+    service_id = c.choices('services')[0][0]
+    c.add_usage(b_id, service_id, 2)  # +100,000 -> tổng tạm tính 1,300,000
+
+    ledger = c.booking_service_details(b_id)
+    assert ledger['paid'].startswith('500,000')
+    assert ledger['due'].startswith('800,000')
+
+    with factory() as db:
+        customer_id = db.get(Booking, b_id).customer_id
+    assert c.customer_details(customer_id)['paid_total'] == vnd(500000)
+
+    c.record_refund(b_id, 200000, 'cash', reason='Hoàn bớt cọc', send_email=False)
+    assert c.customer_details(customer_id)['paid_total'] == vnd(300000)
+    ledger_after_refund = c.booking_service_details(b_id)
+    assert ledger_after_refund['paid'].startswith('300,000')
+    assert ledger_after_refund['due'].startswith('1,000,000')
+
+    inv_id = c.make_invoice(b_id)
+    c.pay(inv_id, 400000, 'bank_transfer', reference='PAY-400')
+    assert c.customer_details(customer_id)['paid_total'] == vnd(700000)
+    ledger_billed = c.booking_service_details(b_id)
+    assert ledger_billed['paid'].startswith('700,000')
+    assert ledger_billed['due'].startswith('600,000')
+
+
+def test_suggested_deposit_own_invoices_snapshot_and_multiroom_details(hotel):
+    c, factory = hotel
+    with factory() as db:
+        cust_user1 = User(username='cust1', full_name='Khách Một',
+                          password_hash=hash_password('CustPass123'), role='customer',
+                          email='cust1@example.com', phone='0988111222')
+        cust_user2 = User(username='cust2', full_name='Khách Hai',
+                          password_hash=hash_password('CustPass123'), role='customer',
+                          email='cust2@example.com', phone='0988333444')
+        db.add_all([cust_user1, cust_user2])
+        db.flush()
+        cust1 = Customer(user_id=cust_user1.id, full_name='Khách Một',
+                         phone='0988111222', email='cust1@example.com')
+        db.add(cust1)
+        db.commit()
+        cust1_id = cust1.id
+
+    c.login('reception', 'StaffPass123')
+    start = date.today()
+    code = c.book({
+        'room_ids': [1, 2],
+        'customer_id': cust1_id,
+        'name': 'Khách Một',
+        'phone': '0988111222',
+        'email': 'cust1@example.com',
+        'checkin': str(start),
+        'checkout': str(start + timedelta(days=2)),
+        'guests': '3',
+    })
+    b_id = next(r['id'] for r in c.table('bookings') if r['code'] == code)
+    # 2 đêm * (600k + 400k) = 2.000.000 -> gợi ý 1 đêm = 1.000.000
+    assert c.suggested_deposit(b_id) == Decimal('1000000')
+    dep_id = c.record_deposit(b_id, 600000, 'cash', send_email=False)
+    c.set_booking_status(b_id, 'checked_in')
+    inv_id = c.make_invoice(b_id)
+
+    # Sửa tên hồ sơ khách sau khi lập hóa đơn -> chi tiết hóa đơn vẫn giữ snapshot gốc
+    c.save_customer({'name': 'Tên Đã Sửa', 'phone': '0988111222', 'email': 'cust1@example.com'}, cust1_id)
+    details = c.get_invoice_details(inv_id)
+    assert details['customer'] == 'Khách Một'
+    assert '201' in details['room'] and '101' in details['room']
+    assert details['is_paid'] is False
+
+    # Tự động resolve email khi gửi hóa đơn từ controller
+    sent_to = c.send_invoice_email(inv_id, '')
+    assert sent_to == 'cust1@example.com'
+
+    # Hoàn cọc gắn đúng deposit_id
+    c.record_refund(b_id, 600000, 'cash', reason='Hoàn toàn bộ cọc', send_email=False, deposit_id=dep_id)
+    assert next(d for d in c.table('deposits') if d['id'] == dep_id)['status'] == 'Đã hoàn cọc'
+
+    # Khách hàng xem hóa đơn của chính mình, khách khác chỉ thấy rỗng
+    c.login('cust1', 'CustPass123')
+    own = c.own_invoices()
+    assert len(own) == 1 and own[0]['id'] == inv_id and '201' in own[0]['room']
+    c.login('cust2', 'CustPass123')
+    assert c.own_invoices() == []
+
+
+def test_report_operations_top_services_excel_and_consolidated_online_email(hotel, tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+    from hotel.models.entities import EmailQueue, SystemSetting
+    from hotel.services.notifications import deliver_one
+    from hotel.services import vnpay
+
+    tmn, secret = 'TESTTMN01', 'SECRETKEYVNPAY1234567890TEST'
+    monkeypatch.setenv('VNPAY_TMN_CODE', tmn)
+    monkeypatch.setenv('VNPAY_HASH_SECRET', secret)
+
+    c, factory = hotel
+    with factory() as db:
+        db.add(User(username='online_cust', full_name='Khách Online',
+                    password_hash=hash_password('CustPass123'), role='customer',
+                    email='online@example.com', phone='0977665544'))
+        db.commit()
+
+    # Khách đặt online và thanh toán thành công qua VNPay -> chỉ gửi 1 email cọc PDF
+    cust = DesktopController(factory)
+    cust.login('online_cust', 'CustPass123')
+    start = date.today() + timedelta(days=4)
+    online_code = cust.book({
+        'room_id': 1, 'name': '', 'phone': '',
+        'checkin': str(start), 'checkout': str(start + timedelta(days=1)), 'guests': '2',
+    }, online_payment=True)
+    online_bid = cust.booking_payment_status(online_code)['booking_id']
+
+    while deliver_one(factory):
+        pass
+    c.test_outbox.clear()
+
+    prep = cust.start_vnpay_payment(online_code, 'http://127.0.0.1:8765/vnpay_return')
+    vnp_params = {
+        'vnp_TmnCode': tmn,
+        'vnp_Amount': '60000000',
+        'vnp_BankCode': 'NCB',
+        'vnp_OrderInfo': f'Thanh toan dat phong {online_code}',
+        'vnp_ResponseCode': '00',
+        'vnp_TransactionNo': 'VNP-888999',
+        'vnp_TransactionStatus': '00',
+        'vnp_TxnRef': prep['txn_ref'],
+    }
+    _, sig = vnpay.sign_params(vnp_params, secret)
+    vnp_params['vnp_SecureHash'] = sig
+    cust.complete_vnpay_payment(online_code, vnp_params, send_email=True)
+
+    while deliver_one(factory):
+        pass
+    # Chỉ phát 1 email phiếu thu cọc kèm PDF thay vì 3 email trùng
+    assert len(c.test_outbox) == 1
+    assert 'Xác nhận đặt cọc' in c.test_outbox[0][1]
+    assert c.test_outbox[0][3] is not None
+    # Thông báo in-app vẫn đầy đủ cho khách
+    titles = [n['title'] for n in cust.notifications()]
+    assert 'Xác nhận đặt phòng' in titles and 'Cập nhật thanh toán' in titles
+
+    # Tạo thêm 1 đơn check-in có dịch vụ & 1 đơn hủy để kiểm tra báo cáo vận hành + Excel
+    c.login('reception', 'StaffPass123')
+    code_stay = c.book(make_booking_data(room_id=2, offset=0, nights=1, phone='0900112233', email='stay@example.com'))
+    stay_id = next(r['id'] for r in c.table('bookings') if r['code'] == code_stay)
+    c.set_booking_status(stay_id, 'checked_in')
+    svc_id = c.choices('services')[0][0]
+    c.add_usage(stay_id, svc_id, 3)
+    c.set_booking_status(online_bid, 'cancelled')
+
+    c.login('admin', 'AdminPass123')
+    today_s = str(date.today())
+    rep = c.comprehensive_financial_report(today_s, today_s)
+    ops = rep['operations']
+    assert ops['total_bookings'] == 2
+    assert ops['cancelled_bookings'] == 1
+    assert ops['cancellation_rate'] == 50.0
+    assert ops['checkins_count'] == 1
+    assert ops['new_customers'] == 2
+    assert rep['top_services'][0]['quantity'] == 3
+
+    xlsx_path = tmp_path / 'bao_cao_day_du.xlsx'
+    c.export_financial_excel(today_s, today_s, xlsx_path)
+    wb = load_workbook(xlsx_path, data_only=True)
+    assert wb.sheetnames == ['Tổng quan', 'Giao dịch', 'Phương thức', 'Thực thu theo ngày']
+    summary_labels = [row[0] for row in wb['Tổng quan'].iter_rows(values_only=True)]
+    assert 'Tỷ lệ hủy (%)' in summary_labels
+    assert any('Giặt là' in str(lbl or '') for lbl in summary_labels)
+    wb.close()

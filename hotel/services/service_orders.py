@@ -65,22 +65,27 @@ def booking_details(db, booking, actor_id):
     service_total = sum((usage.unit_price * usage.quantity for usage in usages), Decimal('0'))
     open_total = sum((order.unit_price * order.quantity for order in orders
                       if order.status in OPEN_STATUSES), Decimal('0'))
-    from hotel.services.business import room_charge
-    room_total = room_charge(booking)
-    promotion = db.get(BookingPromotion, booking.id)
-    discount = min(room_total, promotion.discount_amount) if promotion else Decimal('0')
+    from hotel.services.business import assigned_room_numbers, invoice_due, room_charge, stay_fees
+    from hotel.services.finance import booking_net_paid
+    paid = booking_net_paid(booking)
     invoice = booking.invoice
     if invoice is not None:
         room_total, service_total, discount = invoice.room_amount, invoice.services_amount, invoice.discount_amount
         total = invoice.total_amount
-        paid = sum((payment.amount for payment in invoice.payments), Decimal('0'))
+        due = invoice_due(invoice)
     else:
-        total, paid = room_total + service_total - discount, Decimal('0')
-    return {'booking_id': booking.id, 'code': booking.code, 'room': booking.room.number,
+        fees = sum((f.amount for f in stay_fees(db, booking)), Decimal('0'))
+        base_room = room_charge(booking)
+        promotion = db.get(BookingPromotion, booking.id)
+        discount = min(base_room, promotion.discount_amount) if promotion else Decimal('0')
+        room_total = base_room + fees
+        total = room_total + service_total - discount
+        due = max(Decimal('0'), total - paid)
+    return {'booking_id': booking.id, 'code': booking.code, 'room': assigned_room_numbers(booking),
             'customer': booking.customer.full_name, 'status': effective_booking_status(booking),
             'rows': rows, 'room_total': room_total, 'service_total': service_total,
             'open_total': open_total, 'discount': discount, 'total': total, 'paid': paid,
-            'due': max(Decimal('0'), total - paid), 'invoice_id': invoice.id if invoice else None}
+            'due': due, 'invoice_id': invoice.id if invoice else None}
 
 
 def authorize_booking(db, booking, actor_id):

@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 from test_n5_natural_booking import hotel
+from test_n5_online_payment import enable_vnpay, complete_vnpay
 from hotel.controllers.desktop_controller import DesktopController
 from hotel.models.entities import Booking, Room, RoomType, SystemSetting
 from hotel.services import business, booking_payment
@@ -20,15 +21,15 @@ def add_room(f):
         return rid
 
 
-def test_multi_room_online_full_cycle(hotel):
+def test_multi_room_online_full_cycle(hotel,monkeypatch):
+    enable_vnpay(monkeypatch)
     c,f=hotel; rid=add_room(f); c.login('customer','StrongTest123')
     day=date.today()+timedelta(days=3)
     code=c.book(dict(room_ids=[1,rid],guests=2,name='',phone='',checkin=str(day),checkout=str(day+timedelta(days=1))),online_payment=True)
     item=c.booking_payment_status(code)
     assert Decimal(item['amount'])==1200000 and '201' in item['room'] and '202' in item['room']
     staff=DesktopController(f);staff.login('staff','StrongTest123')
-    c.submit_booking_payment(code,'cash')
-    staff.review_booking_payment(item['booking_id'],True,1200000,'MULTI-V6',send_email=False)
+    complete_vnpay(c,code,txn_no='MULTI-V6')
     staff.set_booking_status(item['booking_id'],'checked_in')
     with f() as db:
         b=db.get(Booking,item['booking_id'])
@@ -55,15 +56,17 @@ def test_checkin_blocks_occupied_room_even_after_planned_departure(hotel):
     assert next(r for r in c.table('bookings') if r['code']==second)['status']=='confirmed'
 
 
-def test_reschedule_unpaid_updates_payment_amount(hotel):
+def test_reschedule_unpaid_updates_payment_amount(hotel,monkeypatch):
+    enable_vnpay(monkeypatch)
     c,f=hotel;c.login('customer','StrongTest123');start=date.today()+timedelta(days=3)
     code=c.book(dict(room_id=1,guests=1,name='',phone='',checkin=str(start),checkout=str(start+timedelta(days=1))),online_payment=True)
     item=c.booking_payment_status(code);staff=DesktopController(f);staff.login('staff','StrongTest123')
     staff.reschedule(item['booking_id'],str(start),str(start+timedelta(days=2)))
     assert Decimal(c.booking_payment_status(code)['amount'])==1200000
-    c.submit_booking_payment(code,'cash')
-    with pytest.raises(ValueError,match='đối soát'):
-        staff.reschedule(item['booking_id'],str(start),str(start+timedelta(days=3)))
+    complete_vnpay(c,code,txn_no='RESCHED-V6')
+    staff.reschedule(item['booking_id'],str(start),str(start+timedelta(days=3)))
+    after=c.booking_payment_status(code)
+    assert Decimal(after['amount'])==1200000 and Decimal(after['current_total'])==1800000 and Decimal(after['balance_due'])==600000
 
 
 def test_exact_daily_rates_and_excel(hotel,tmp_path):

@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select,func
 from test_n5_natural_booking import hotel
 from test_integration_v6 import add_room
-from test_n5_online_payment import setup
+from test_n5_online_payment import setup, complete_vnpay
 from hotel.controllers.desktop_controller import DesktopController
 from hotel.models.entities import Booking, BookingDeposit, BookingPaymentRequest, BookingFee, Room, RoomType, SystemSetting, Invoice, BookingCancellation
 from hotel.models.common import hotel_today,utc_now
@@ -28,7 +28,7 @@ def test_multi_room_chat(hotel):
 
 def test_paid_reschedule_keeps_original_receipt(hotel):
     c,f,staff,code=setup(hotel,False);item=c.booking_payment_status(code); bid=item['booking_id']
-    c.submit_booking_payment(code,'cash');staff.review_booking_payment(bid,True,600000,'PAID8',send_email=False)
+    complete_vnpay(c,code,txn_no='PAID8')
     start=hotel_today()+timedelta(days=3);end=start+timedelta(days=2)
     staff.reschedule(bid,str(start),str(end))
     item=c.booking_payment_status(code)
@@ -42,9 +42,7 @@ def test_late_receipt_and_refund_without_revival(hotel):
     c,f,staff,code=setup(hotel,False);bid=c.booking_payment_status(code)['booking_id']
     with f() as db:
         b=db.get(Booking,bid);b.created_at=utc_now()-timedelta(minutes=16);db.commit()
-    c.submit_booking_payment(code,'bank_transfer','LATE8')
-    assert staff.online_payment_queue()[0]['state']=='expired'
-    item=staff.review_booking_payment(bid,True,600000,'LATE8',note='Đã xác minh, cần hoàn',send_email=False)
+    item=complete_vnpay(c,code,txn_no='LATE8')
     assert item['state']=='late_received'
     with f() as db:
         b=db.get(Booking,bid);assert b.status=='cancelled';assert finance.booking_net_paid(b)==600000

@@ -67,12 +67,12 @@ def test_customer_room_search_and_booking_ui(hotel,monkeypatch):
 
 
 def test_chart_cash_values_with_transactions(hotel):
-    from test_n5_online_payment import setup
+    from test_n5_online_payment import setup, complete_vnpay
     from hotel.models.entities import User
     from hotel.services.security import hash_password
     c,f,staff,code=setup(hotel,False)
     bid=c.booking_payment_status(code)['booking_id']
-    c.submit_booking_payment(code,'cash');staff.review_booking_payment(bid,True,600000,'CHART9',send_email=False)
+    complete_vnpay(c,code,txn_no='CHART9')
     with f() as db:
         db.add(User(username='admin9',full_name='Admin',role='admin',password_hash=hash_password('StrongTest123')));db.commit()
     staff.login('admin9','StrongTest123')

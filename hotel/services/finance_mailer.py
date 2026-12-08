@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from hotel.models.common import hotel_local_time
 from hotel.models.entities import Booking, BookingDeposit, Invoice, Payment, Refund
 from hotel.services import mailer
+from hotel.services.business import assigned_room_numbers
 
 
 def resolve_customer_email(booking: Booking, explicit_email: str | None = None) -> str:
@@ -24,12 +26,15 @@ def send_deposit_confirmation(booking: Booking, deposit: BookingDeposit,
     if not email:
         return False
     subject = f"[GrandStay] Xác nhận đặt cọc phòng #{booking.code}"
-    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ tín dụng/ghi nợ'}.get(deposit.method, deposit.method)
+    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ tín dụng/ghi nợ', 'vnpay': 'VNPay'}.get(deposit.method, deposit.method)
+    room_label = (assigned_room_numbers(booking)
+                  if len(getattr(booking, 'room_assignments', []) or []) > 1
+                  else f"{booking.room.number} ({booking.room.room_type.name})")
     body = (
         f"Kính gửi Quý khách {booking.customer.full_name if booking.customer else ''},\n\n"
         f"Khách sạn GrandStay xin trân trọng thông báo đã ghi nhận khoản tiền đặt cọc cho đơn đặt phòng của Quý khách:\n"
         f"  - Mã đặt phòng: {booking.code}\n"
-        f"  - Phòng: {booking.room.number} ({booking.room.room_type.name})\n"
+        f"  - Phòng: {room_label}\n"
         f"  - Thời gian: {booking.checkin_date:%d/%m/%Y} đến {booking.checkout_date:%d/%m/%Y}\n"
         f"  - Số tiền đặt cọc: {deposit.amount:,.0f} VND\n"
         f"  - Phương thức: {method_name}\n"
@@ -65,7 +70,7 @@ def send_invoice_notification(invoice: Invoice, pdf_bytes: bytes | None = None,
         f"Kính gửi Quý khách {customer_name},\n\n"
         f"Khách sạn GrandStay xin gửi đến Quý khách thông tin hóa đơn thanh toán cho kỳ lưu trú vừa qua:\n"
         f"  - Mã đặt phòng: {booking.code}\n"
-        f"  - Phòng: {booking.room.number}\n"
+        f"  - Phòng: {assigned_room_numbers(booking)}\n"
         f"  - Thời gian: {booking.checkin_date:%d/%m/%Y} đến {booking.checkout_date:%d/%m/%Y}\n"
         f"  - Tiền phòng: {invoice.room_amount:,.0f} VND\n"
         f"  - Tiền dịch vụ: {invoice.services_amount:,.0f} VND\n"
@@ -93,7 +98,7 @@ def send_refund_notification(booking: Booking, refund: Refund,
     if not email:
         return False
     subject = f"[GrandStay] Thông báo hoàn tiền #{booking.code}"
-    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ'}.get(refund.method, refund.method)
+    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ', 'vnpay': 'VNPay'}.get(refund.method, refund.method)
     body = (
         f"Kính gửi Quý khách {booking.customer.full_name if booking.customer else ''},\n\n"
         f"Khách sạn GrandStay xin thông báo giao dịch hoàn tiền cho đơn đặt phòng #{booking.code} đã được xử lý:\n"
@@ -101,7 +106,7 @@ def send_refund_notification(booking: Booking, refund: Refund,
         f"  - Số tiền hoàn trả: {refund.amount:,.0f} VND\n"
         f"  - Phương thức hoàn: {method_name}\n"
         f"  - Lý do: {refund.reason or 'Hoàn tiền theo chính sách hủy phòng'}\n"
-        f"  - Ngày giờ xử lý: {refund.created_at.strftime('%d/%m/%Y %H:%M')}\n\n"
+        f"  - Ngày giờ xử lý: {hotel_local_time(refund.created_at).strftime('%d/%m/%Y %H:%M')}\n\n"
         f"Nếu hoàn qua tài khoản ngân hàng, thời gian nhận tiền có thể từ 1-3 ngày làm việc tùy thuộc vào ngân hàng thụ hưởng.\n"
         f"Đính kèm email này là Phiếu chi hoàn tiền điện tử của khách sạn.\n\n"
         f"Trân trọng cảm ơn sự thông cảm của Quý khách,\n"
@@ -119,7 +124,7 @@ def send_payment_receipt(invoice: Invoice, payment: Payment,
     if not email:
         return False
     subject = f"[GrandStay] Biên nhận thanh toán #{booking.code}"
-    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ'}.get(payment.method, payment.method)
+    method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ', 'vnpay': 'VNPay'}.get(payment.method, payment.method)
     body = (
         f"Kính gửi Quý khách {booking.customer.full_name if booking.customer else ''},\n\n"
         f"Khách sạn GrandStay đã ghi nhận khoản thanh toán của Quý khách:\n"
@@ -127,7 +132,7 @@ def send_payment_receipt(invoice: Invoice, payment: Payment,
         f"  - Số tiền: {payment.amount:,.0f} VND\n"
         f"  - Hình thức: {method_name}\n"
         f"  - Mã tham chiếu: {payment.reference or 'Không có'}\n"
-        f"  - Thời gian: {payment.created_at.strftime('%d/%m/%Y %H:%M')}\n\n"
+        f"  - Thời gian: {hotel_local_time(payment.created_at).strftime('%d/%m/%Y %H:%M')}\n\n"
         f"Trân trọng cảm ơn Quý khách,\n"
         f"GrandStay Hotel & Resort"
     )

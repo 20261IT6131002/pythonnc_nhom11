@@ -23,28 +23,39 @@ class AdminReportsMixin:
 
         quick = ttk.Frame(self.body);quick.pack(fill='x',pady=(6,0))
         def set_period(days):
-            end.set(today.isoformat());start.set((today.replace(day=1) if days==0 else today-timedelta(days=days-1)).isoformat());self._safe(load)
-        for label,days in [('Hôm nay',1),('7 ngày',7),('30 ngày',30),('Tháng này',0)]:
+            end.set(today.isoformat())
+            if days == 0:
+                start.set(today.replace(day=1).isoformat())
+            elif days == -1:
+                start.set(today.replace(month=1, day=1).isoformat())
+            else:
+                start.set((today - timedelta(days=days-1)).isoformat())
+            self._safe(load)
+        for label,days in [('Hôm nay',1),('7 ngày',7),('30 ngày',30),('Tháng này',0),('Năm nay',-1),('12 tháng',365)]:
             ttk.Button(quick,text=label,command=lambda n=days:set_period(n)).pack(side='left',padx=(0,5))
         kpi_frame = tk.Frame(self.body, bg=BACKGROUND)
-        kpi_frame.pack(fill='x', pady=(16, 12))
+        kpi_frame.pack(fill='x', pady=(16, 8))
+        ops_frame = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE, highlightthickness=1, padx=12, pady=8)
+        ops_frame.pack(fill='x', pady=(0, 8))
 
         notebook = ttk.Notebook(self.body)
         notebook.pack(fill='both', expand=True, pady=(6, 0))
 
         tab_tx = ttk.Frame(notebook, padding=8)
         tab_rooms = ttk.Frame(notebook, padding=8)
+        tab_services = ttk.Frame(notebook, padding=8)
         tab_methods = ttk.Frame(notebook, padding=8)
 
         tab_chart=ttk.Frame(notebook,padding=8)
         notebook.add(tab_chart,text='  Biểu đồ  ')
         notebook.add(tab_tx, text='  Tất cả giao dịch  ')
         notebook.add(tab_rooms, text='  Cơ cấu Loại phòng  ')
+        notebook.add(tab_services, text='  Dịch vụ phổ biến  ')
         notebook.add(tab_methods, text='  Phương thức thanh toán  ')
 
         def load():
             d1,d2=date.fromisoformat(start.get()),date.fromisoformat(end.get())
-            if d1>d2 or (d2-d1).days>366:raise ValueError('Chọn khoảng báo cáo hợp lệ, tối đa 367 ngày.')
+            if d1>d2 or (d2-d1).days>732:raise ValueError('Chọn khoảng báo cáo hợp lệ, tối đa 733 ngày.')
             rep = self.c.comprehensive_financial_report(start.get(), end.get())
             self._draw_report_charts(tab_chart,rep,d1,d2)
 
@@ -72,6 +83,19 @@ class AdminReportsMixin:
             for i in range(len(cards)):
                 kpi_frame.grid_columnconfigure(i, weight=1)
 
+            for child in ops_frame.winfo_children():
+                child.destroy()
+            ops = rep.get('operations', {})
+            ops_items = [
+                f"Đơn tạo mới: {ops.get('total_bookings', 0)}",
+                f"Đơn hủy: {ops.get('cancelled_bookings', 0)} ({ops.get('cancellation_rate', 0.0)}%)",
+                f"Check-in / Check-out: {ops.get('checkins_count', 0)} / {ops.get('checkouts_count', 0)}",
+                f"Khách mới / Quay lại: {ops.get('new_customers', 0)} / {ops.get('returning_customers', 0)}",
+            ]
+            for idx, item_text in enumerate(ops_items):
+                text(ops_frame, item_text, 9, NAVY, WHITE, 'bold').grid(row=0, column=idx, sticky='w', padx=10)
+                ops_frame.grid_columnconfigure(idx, weight=1)
+
             # Tab 1: Giao dịch
             for c in tab_tx.winfo_children():
                 c.destroy()
@@ -90,7 +114,14 @@ class AdminReportsMixin:
                          ('total', 'Tổng cộng', 160)]
             add_tree(tab_rooms, room_cols, rep['room_types'])
 
-            # Tab 3: Phương thức
+            # Tab 3: Dịch vụ phổ biến
+            for c in tab_services.winfo_children():
+                c.destroy()
+            svc_cols = [('name', 'Tên dịch vụ', 240), ('quantity', 'Số lượng sử dụng', 140),
+                        ('amount', 'Doanh thu dịch vụ', 180)]
+            add_tree(tab_services, svc_cols, rep.get('top_services', []))
+
+            # Tab 4: Phương thức
             for c in tab_methods.winfo_children():
                 c.destroy()
             method_cols = [('name', 'Phương thức thanh toán', 180),

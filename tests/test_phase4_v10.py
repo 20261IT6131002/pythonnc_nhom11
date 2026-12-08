@@ -9,7 +9,7 @@ from hotel.services.notifications import deliver_one, due_reminders, enqueue
 from hotel.controllers.desktop_controller import DesktopController
 from hotel.services.security import hash_password
 from test_n5_natural_booking import hotel
-from test_n5_online_payment import setup
+from test_n5_online_payment import setup, complete_vnpay
 
 
 def test_notice_scope_and_payment_transaction(hotel):
@@ -19,10 +19,8 @@ def test_notice_scope_and_payment_transaction(hotel):
     other=DesktopController(f);other.login('other','StrongTest123');assert not other.notifications()
     with pytest.raises(PermissionError):other.mark_notification(own['id'])
     with pytest.raises(PermissionError):other.email_queue()
-    c.submit_booking_payment(code,'cash')
-    assert any(n['title']=='Thanh toán chờ đối soát' for n in staff.notifications())
-    item=c.booking_payment_status(code)
-    staff.review_booking_payment(item['booking_id'],True,600000,'V10-TEST',send_email=False)
+    item=complete_vnpay(c,code,txn_no='V10-TEST')
+    assert any(n['title']=='Cập nhật thanh toán' for n in c.notifications())
     assert any(n['title']=='Xác nhận đặt phòng' for n in c.notifications())
     with f() as db:
         b=db.get(Booking,item['booking_id']); b.checkout_date+=timedelta(days=1); db.flush()
@@ -52,7 +50,7 @@ def test_retry_lease_and_admin_scope(hotel):
 
 def test_reminder_idempotence(hotel):
     c,f,staff,code=setup(hotel,False)
-    c.submit_booking_payment(code,'cash');bid=c.booking_payment_status(code)['booking_id'];staff.review_booking_payment(bid,True,600000,'REMINDER',send_email=False)
+    bid=c.booking_payment_status(code)['booking_id'];complete_vnpay(c,code,txn_no='REMINDER')
     with f() as db:day=db.get(Booking,bid).checkin_date
     due_reminders(f,day-timedelta(days=1));due_reminders(f,day-timedelta(days=1))
     assert sum(n['title']=='Nhắc lịch nhận phòng' for n in c.notifications())==1
@@ -65,7 +63,7 @@ def test_role_chat_and_report_consistency(hotel):
     r=c.chat_send('còn thiếu bao nhiêu tiền?',r['session_id']);assert code in r['reply'] and '600,000' in r['reply']
     other=DesktopController(f);other.login('other','StrongTest123');assert code not in other.chat_send(f'Kiểm tra đơn {code}')['reply']
     r=staff.chat_send('tìm đơn theo số điện thoại 0912345678');assert code in r['reply']
-    c.submit_booking_payment(code,'cash');staff.review_booking_payment(c.booking_payment_status(code)['booking_id'],True,600000,'STATS',send_email=False)
+    complete_vnpay(c,code,txn_no='STATS')
     with f() as db:db.add(User(username='admin10',full_name='Admin',role='admin',password_hash=hash_password('StrongTest123')));db.commit()
     staff.login('admin10','StrongTest123')
     r=staff.chat_send('thực thu theo phương thức thanh toán hôm nay');assert sum(r['chart']['values'])==600000
@@ -92,7 +90,7 @@ def test_notification_ui(hotel):
 def test_excel_daily_and_skipped_reminder(hotel,tmp_path):
     from openpyxl import load_workbook
     c,f,staff,code=setup(hotel,False)
-    c.submit_booking_payment(code,'cash');bid=c.booking_payment_status(code)['booking_id'];staff.review_booking_payment(bid,True,600000,'EXCEL10',send_email=False)
+    bid=c.booking_payment_status(code)['booking_id'];complete_vnpay(c,code,txn_no='EXCEL10')
     with f() as db:day=db.get(Booking,bid).checkin_date
     due_reminders(f,day-timedelta(days=1));staff.set_booking_status(bid,'cancelled')
     while deliver_one(f,utc_now()+timedelta(seconds=1),lambda *args:None):pass

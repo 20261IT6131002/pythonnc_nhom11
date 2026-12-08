@@ -1,8 +1,9 @@
 """Queries for N3 profiles, stays and customer spending."""
+from decimal import Decimal
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload
 
-from hotel.models.entities import Booking, BookingGuest, Customer, Invoice, Payment
+from hotel.models.entities import Booking, BookingDeposit, BookingGuest, Customer, Invoice, Payment, Refund
 
 
 class CustomerRepository:
@@ -27,8 +28,17 @@ class CustomerRepository:
             .order_by(Booking.id.desc())).all()
 
     def paid_total(self, customer_ids):
-        return self.db.scalar(select(func.sum(Payment.amount)).join(Invoice).join(Booking)
-                              .where(Booking.customer_id.in_(customer_ids))) or 0
+        if not customer_ids:
+            return Decimal('0')
+        payments = self.db.scalar(select(func.sum(Payment.amount)).join(Invoice).join(Booking)
+                                  .where(Booking.customer_id.in_(customer_ids))) or 0
+        deposits = self.db.scalar(select(func.sum(BookingDeposit.amount)).join(Booking)
+                                  .where(Booking.customer_id.in_(customer_ids),
+                                         BookingDeposit.status.in_(('paid', 'applied', 'refunded', 'forfeited')))) or 0
+        refunds = self.db.scalar(select(func.sum(Refund.amount)).join(Booking)
+                                 .where(Booking.customer_id.in_(customer_ids),
+                                        Refund.status == 'completed')) or 0
+        return max(Decimal('0'), Decimal(payments) + Decimal(deposits) - Decimal(refunds))
 
     def staying(self):
         return self.db.scalars(select(Booking).where(Booking.status == 'checked_in')

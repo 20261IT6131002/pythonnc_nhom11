@@ -89,7 +89,7 @@ def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
     if already_deposited + amount > expected_room_amount * Decimal('1.5'):
         raise ValueError(f'Tổng tiền cọc ({already_deposited + amount:,.0f} VND) không được vượt quá 150% tiền phòng dự kiến.')
 
-    if method not in {'cash', 'bank_transfer', 'card_manual'}:
+    if method not in {'cash', 'bank_transfer', 'card_manual', 'vnpay'}:
         raise ValueError('Phương thức thanh toán cọc không hợp lệ.')
 
     deposit = BookingDeposit(
@@ -306,7 +306,7 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
     total_due = sum((invoice_due(inv) for inv in invoices), Decimal('0'))
 
     # Cơ cấu phương thức thanh toán
-    method_labels = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ tín dụng / ghi nợ'}
+    method_labels = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ tín dụng / ghi nợ', 'vnpay': 'VNPay'}
     methods_data = {k: {'name': label, 'payment': Decimal('0'), 'deposit': Decimal('0'), 'refund': Decimal('0'), 'net': Decimal('0')}
                     for k, label in method_labels.items()}
 
@@ -378,15 +378,57 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
 
     transactions.sort(key=lambda x: x['date'], reverse=True)
 
+    # 5. Thống kê vận hành & dịch vụ phổ biến trong kỳ
+    created_bookings = db.scalars(
+        select(Booking)
+        .where(Booking.created_at >= d1_utc,
+               Booking.created_at < d2_utc)
+    ).all()
+    total_bookings = len(created_bookings)
+    cancelled_bookings = sum(b.status == 'cancelled' for b in created_bookings)
+    cancellation_rate = round(cancelled_bookings / total_bookings * 100, 1) if total_bookings else 0.0
+    checkins_count = db.scalar(
+        select(func.count(Booking.id))
+        .where(Booking.checked_in_at >= d1_utc, Booking.checked_in_at < d2_utc)
+    ) or 0
+    checkouts_count = db.scalar(
+        select(func.count(Booking.id))
+        .where(Booking.checked_out_at >= d1_utc, Booking.checked_out_at < d2_utc)
+    ) or 0
+    customer_ids = {b.customer_id for b in created_bookings}
+    returning_ids = set(db.scalars(
+        select(Booking.customer_id)
+        .where(Booking.customer_id.in_(customer_ids), Booking.created_at < d1_utc)
+        .distinct()
+    ).all()) if customer_ids else set()
+    returning_customers = len(returning_ids)
+    new_customers = len(customer_ids) - returning_customers
+
+    service_rows = db.execute(
+        select(
+            HotelService.name,
+            func.sum(ServiceUsage.quantity),
+            func.sum(ServiceUsage.quantity * ServiceUsage.unit_price),
+        )
+        .join(ServiceUsage, ServiceUsage.service_id == HotelService.id)
+        .where(ServiceUsage.created_at >= d1_utc, ServiceUsage.created_at < d2_utc)
+        .group_by(HotelService.id, HotelService.name)
+        .order_by(func.sum(ServiceUsage.quantity * ServiceUsage.unit_price).desc(), HotelService.name)
+    ).all()
+    top_services = [
+        {'name': r[0], 'quantity': int(r[1] or 0), 'amount': Decimal(r[2] or 0)}
+        for r in service_rows
+    ]
+
     return {
         'daily_net': daily,
         'date_from': date_from,
         'date_to': date_to,
         'payments_count': len(payments),
         'payments_total': payments_total,
-        'deposits_count': sum(d.status in ('paid','applied','refunded','forfeited') for d in deposits),
+        'deposits_count': sum(d.status in ('paid', 'applied', 'refunded', 'forfeited') for d in deposits),
         'deposits_total': deposits_total,
-        'refunds_count': sum(r.status=='completed' for r in refunds),
+        'refunds_count': sum(r.status == 'completed' for r in refunds),
         'refunds_total': refunds_total,
         'gross_revenue': gross_revenue,
         'net_revenue': net_revenue,
@@ -396,4 +438,14 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
         'methods': methods_data,
         'room_types': room_type_revenue,
         'transactions': transactions,
+        'operations': {
+            'total_bookings': total_bookings,
+            'cancelled_bookings': cancelled_bookings,
+            'cancellation_rate': cancellation_rate,
+            'checkins_count': checkins_count,
+            'checkouts_count': checkouts_count,
+            'new_customers': new_customers,
+            'returning_customers': returning_customers,
+        },
+        'top_services': top_services,
     }
