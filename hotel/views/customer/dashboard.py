@@ -1,7 +1,7 @@
 """Public GrandStay views recreated in native Tkinter from original web templates."""
 from __future__ import annotations
 
-from hotel.views.customer.home import CustomerHomeMixin
+from hotel.views.customer.home import CustomerHomeMixin, photo_background
 from hotel.views.customer.rooms import CustomerRoomsMixin
 from hotel.views.customer.lookup import CustomerLookupMixin
 from hotel.views.customer.services import CustomerServicesMixin
@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from hotel.models.common import hotel_today
 from tkinter import ttk, filedialog
 
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT,
+from hotel.views.customer.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT,
                                 INK, MUTED, NAVY, WHITE, brand, hotel_art,
                                 solid_button, text)
 from hotel.views.components.widget_helpers import error, form_dialog, success
@@ -36,14 +36,28 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         main.pack(fill='both', expand=True)
         self.canvas = tk.Canvas(main, bg=WHITE, highlightthickness=0, bd=0)
         scrollbar = ttk.Scrollbar(main, orient='vertical', command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=scrollbar.set)
+        def scroll_changed(first, last):
+            scrollbar.set(first, last)
+            if hasattr(self, 'backdrop'):
+                self.backdrop.place_configure(y=int(self.canvas.canvasy(0)))
+
+        self.canvas.configure(yscrollcommand=scroll_changed)
         scrollbar.pack(side='right', fill='y')
         self.canvas.pack(side='left', fill='both', expand=True)
         self.content = tk.Frame(self.canvas, bg=WHITE)
         self.window = self.canvas.create_window(0, 0, window=self.content, anchor='nw')
-        self.content.bind('<Configure>', lambda _: self.canvas.configure(
-            scrollregion=self.canvas.bbox('all')))
-        self.canvas.bind('<Configure>', lambda ev: self.canvas.itemconfigure(self.window, width=ev.width))
+        self.backdrop = photo_background(self.content)
+
+        def fit_page(event=None):
+            width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+            self.canvas.itemconfigure(self.window, width=width,
+                                      height=max(height, self.content.winfo_reqheight()))
+            self.backdrop.place_configure(relheight=0, height=height)
+            self.canvas.configure(scrollregion=self.canvas.bbox('all'))
+
+        self._fit_page = fit_page
+        self.content.bind('<Configure>', fit_page)
+        self.canvas.bind('<Configure>', fit_page)
         self.canvas.bind_all('<MouseWheel>', self._wheel)
         self.chat_button = tk.Button(self, text='✦  Tư vấn 24/7', command=self.ask,
             bg=NAVY, fg=WHITE, font=(FONT, 10, 'bold'), relief='flat', bd=0,
@@ -67,7 +81,6 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         header = tk.Frame(self, bg=WHITE, height=72, highlightbackground=EDGE,
                           highlightthickness=1)
         header.pack(fill='x')
-        header.pack_propagate(False)
         brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=(16, 0), pady=8)
         tk.Button(header, text='Quay lại', command=self._go_back,
                   bg=WHITE, fg=NAVY, bd=0, cursor='hand2',
@@ -87,18 +100,25 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         else:
             solid_button(header, 'Đăng nhập / Đăng ký', self.app.show_login,
                          light=True).pack(side='right', padx=(6, 14), pady=8)
-        for label, func in reversed([
-            ('Trang chủ', self.show_home), ('Phòng nghỉ', self.show_rooms),
-            ('Tiện ích', self.show_services), ('Tra cứu đặt phòng', self.show_lookup),
-        ]):
-            tk.Button(header, text=label, bg=WHITE, fg='#536274', bd=0,
+        navigation = tk.Frame(self, bg=BACKGROUND, padx=16)
+        navigation.pack(fill='x')
+        self.nav_buttons = {}
+        for key, label, func in [
+            ('home', 'Trang chủ', self.show_home), ('rooms', 'Phòng nghỉ', self.show_rooms),
+            ('services', 'Tiện ích', self.show_services), ('lookup', 'Lịch sử đặt phòng', self.show_lookup),
+        ]:
+            button = tk.Button(navigation, text=label, bg=BACKGROUND, fg=NAVY, bd=0,
                       relief='flat', cursor='hand2', font=(FONT, 10, 'bold'),
-                      activeforeground=GOLD, command=func).pack(side='right', padx=7)
+                      activeforeground=GOLD, command=func, padx=14, pady=7)
+            button.pack(side='left')
+            self.nav_buttons[key] = button
 
     def _remember_page(self, page):
         if self._current_page and self._current_page != page and not self._restoring_page:
             self._page_history.append(self._current_page)
         self._current_page = page
+        for key, button in self.nav_buttons.items():
+            button.configure(bg=DEEP if key == page else BACKGROUND, fg=WHITE if key == page else NAVY)
 
     def _go_back(self):
         if not self._page_history:
@@ -116,7 +136,8 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
 
     def _clear(self):
         for child in self.content.winfo_children():
-            child.destroy()
+            if child is not self.backdrop:
+                child.destroy()
         self.canvas.yview_moveto(0)
         if getattr(self,'_reset_job',None) is not None:self.after_cancel(self._reset_job)
         self._reset_job=self.after_idle(self._reset_scroll)
@@ -124,12 +145,13 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
     def _reset_scroll(self):
         self._reset_job=None
         if self.winfo_exists():
-            self.canvas.configure(scrollregion=self.canvas.bbox('all') or (0,0,0,0))
+            self._fit_page()
             self.canvas.yview_moveto(0)
 
     def _section(self, padding=28, bg=WHITE):
         section = tk.Frame(self.content, bg=bg, padx=padding, pady=18)
-        section.pack(fill='x')
+        section.pack(fill='x', padx=28, pady=10)
+        section.bind('<Configure>', self._fit_page)
         return section
 
     def show_account(self):
@@ -143,9 +165,8 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
             error(self, exc)
             self.app.show_login()
             return
+        self._banner('', f"Xin chào, {user['name']}", 'Tài khoản khách hàng')
         section = self._section()
-        text(section, 'TÀI KHOẢN KHÁCH HÀNG', 10, GOLD, WHITE, 'bold').pack(anchor='w')
-        text(section, f"Xin chào, {user['name']}", 24, NAVY, WHITE, 'bold').pack(anchor='w', pady=(10, 15))
         text(section, 'Bạn đã đăng nhập thành công. Tại đây bạn có thể quản lý '
              'mật khẩu và tiếp tục xem phòng hoặc dịch vụ GrandStay.',
              11, MUTED, WHITE, wraplength=650).pack(anchor='w', pady=(0, 20))

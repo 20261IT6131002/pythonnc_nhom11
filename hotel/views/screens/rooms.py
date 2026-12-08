@@ -171,12 +171,12 @@ class RoomsScreenMixin:
             reload_images()
 
         tree.bind('<<TreeviewSelect>>', show_image)
-        actions = ttk.Frame(list_area)
-        actions.pack(fill='x', pady=(10, 0))
+        actions = ttk.Frame(panel)
+        actions.pack(before=body, fill='x', pady=(0, 10))
         ttk.Button(actions, text='Thêm ảnh từ máy', command=add_image,
-                   style='Accent.TButton').pack(fill='x', pady=3)
-        ttk.Button(actions, text='Gỡ ảnh đã chọn', command=delete_image).pack(fill='x', pady=3)
-        ttk.Button(actions, text='Đóng', command=window.destroy).pack(fill='x', pady=3)
+                   style='Accent.TButton').pack(side='left', padx=(0, 8))
+        ttk.Button(actions, text='Gỡ ảnh đã chọn', command=delete_image).pack(side='left')
+        ttk.Button(actions, text='Đóng', command=window.destroy).pack(side='right')
         reload_images()
 
     def _preview_room_image(self):

@@ -1,5 +1,5 @@
 """Personal profile and promotion actions for the authenticated customer."""
-from hotel.views.components.theme import NAVY, WHITE, solid_button, text
+from hotel.views.customer.theme import NAVY, WHITE, solid_button, text
 from hotel.views.components.widget_helpers import choice_id, error, form_dialog, success
 from hotel.views.components.service_details import show_booking_services
 

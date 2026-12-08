@@ -3,12 +3,28 @@ import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
-from PIL import Image, ImageTk
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
+from PIL import Image, ImageOps, ImageTk
+from hotel.views.customer.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, rounded_field, solid_button, text)
 from hotel.views.components.widget_helpers import (add_tree, choice_id, booking_date_entry, refresh_booking_dates, error, form_dialog, success)
 
 
 class CustomerRoomsMixin:
+    def _highlight_room_card(self, card):
+        card.configure(highlightthickness=2)
+
+        def hover(event):
+            x = event.x_root - card.winfo_rootx()
+            y = event.y_root - card.winfo_rooty()
+            inside = 0 <= x < card.winfo_width() and 0 <= y < card.winfo_height()
+            card.configure(highlightbackground=GOLD if inside else EDGE)
+
+        def bind(widget):
+            widget.bind('<Enter>', hover, add='+')
+            widget.bind('<Leave>', hover, add='+')
+            for child in widget.winfo_children():
+                bind(child)
+        bind(card)
+
     def _room_picture(self, parent, room, height):
         image_path = room.get('image_path')
         if image_path:
@@ -18,11 +34,17 @@ class CustomerRoomsMixin:
             try:
                 with Image.open(path) as source:
                     img = source.convert('RGB')
-                    img.thumbnail((720 if height > 180 else 360, height), Image.Resampling.LANCZOS)
-                    photo = ImageTk.PhotoImage(img)
-                label = tk.Label(parent, image=photo, bg=BACKGROUND)
-                label.image = photo
-                label.pack(fill='x')
+                canvas = tk.Canvas(parent, width=1, height=height, bg=BACKGROUND,
+                                   highlightthickness=0, bd=0)
+                canvas.pack(fill='both', expand=True)
+                picture = canvas.create_image(0, 0, anchor='nw')
+
+                def fit(event):
+                    cropped = ImageOps.fit(img, (event.width, event.height), Image.Resampling.LANCZOS)
+                    canvas.photo = ImageTk.PhotoImage(cropped, master=canvas)
+                    canvas.itemconfigure(picture, image=canvas.photo)
+
+                canvas.bind('<Configure>', fit)
                 return
             except (OSError, ValueError):
                 pass
@@ -64,7 +86,7 @@ class CustomerRoomsMixin:
             ttk.Combobox(filters,textvariable=sort,state='readonly',values=['Giá thấp trước','Giá cao trước','Sức chứa lớn trước'],width=20).pack(side='left')
             ttk.Checkbutton(filters,text='Chỉ hiện phòng đủ chỗ cho cả nhóm',variable=filter_single).pack(side='right')
             cards = tk.Frame(list_area, bg=WHITE);cards.pack(fill='x')
-            for column in range(3):cards.columnconfigure(column,weight=1,uniform='roomcards')
+            cards.columnconfigure(0, weight=1)
             def draw(*_):
                 for w in cards.winfo_children():w.destroy()
                 self._room_checks={}
@@ -82,11 +104,15 @@ class CustomerRoomsMixin:
 
     def _room_card(self, parent, room, index):
         card = tk.Frame(parent, bg=WHITE, highlightbackground=EDGE, highlightthickness=1)
-        card.grid(row=index // 3, column=index % 3, sticky='nsew', padx=8, pady=8)
-        parent.grid_columnconfigure(index % 3, weight=1, uniform='roomcards')
-        self._room_picture(card, room, 145)
-        details = tk.Frame(card, bg=WHITE, padx=12, pady=12)
-        details.pack(fill='x')
+        card.grid(row=index, column=0, sticky='ew', pady=6)
+        photo = tk.Frame(card, bg=BACKGROUND, width=205, height=160)
+        photo.pack(side='left', fill='y')
+        photo.pack_propagate(False)
+        self._room_picture(photo, room, 160)
+        price = tk.Frame(card, bg=WHITE, padx=14, pady=12)
+        price.pack(side='right', fill='y')
+        details = tk.Frame(card, bg=WHITE, padx=18, pady=14)
+        details.pack(side='left', fill='both', expand=True)
         text(details, f"Tầng {room['floor']} · Tối đa {room['capacity']} khách",
              9, GOLD, WHITE, 'bold').pack(anchor='w')
         text(details, f"{room['type']} · {room['number']}", 15, NAVY,
@@ -95,9 +121,8 @@ class CustomerRoomsMixin:
             text(details, ' · '.join(room['amenities']), 9, MUTED, WHITE, wraplength=240).pack(anchor='w')
         text(details, room['description'] or 'Không gian hiện đại, tiện nghi.',
              9, MUTED, WHITE, wraplength=240, justify='left').pack(anchor='w')
-        price = tk.Frame(details, bg=WHITE)
-        price.pack(fill='x', pady=(18, 0))
-        text(price, room['price'] + ' / đêm TB', 12, NAVY, WHITE, 'bold').pack(anchor='w')
+
+        text(price, room['price'] + ' / đêm TB', 15, '#af490c', WHITE, 'bold').pack(anchor='w')
         nights=(date.fromisoformat(self._search_snapshot[1])-date.fromisoformat(self._search_snapshot[0])).days
         text(price,f"{room['nightly_price']*nights:,.0f}đ / {nights} đêm (trước ưu đãi)",9,MUTED,WHITE).pack(anchor='w')
         selected = tk.BooleanVar(value=room['id'] in self._selected_rooms)
@@ -105,11 +130,12 @@ class CustomerRoomsMixin:
             if selected.get(): self._selected_rooms[room['id']] = room
             else: self._selected_rooms.pop(room['id'], None)
             self._update_selection()
-        ttk.Checkbutton(details, text='Chọn phòng này', variable=selected, command=toggle).pack(anchor='w', pady=5)
+        ttk.Checkbutton(price, text='Chọn phòng này', variable=selected, command=toggle).pack(anchor='w', pady=5)
         ttk.Button(details, text='Xem chi tiết phòng', command=lambda: self._room_details(room, selected, toggle)).pack(anchor='w')
-        single=solid_button(details,'Đặt riêng phòng này →',lambda selected=room:self.book_room(selected))
+        single=solid_button(price,'Đặt riêng phòng này →',lambda selected=room:self.book_room(selected))
         single.configure(state='normal' if int(self._search_snapshot[2])<=room['capacity'] else 'disabled')
         single.pack(anchor='e',pady=(5,0))
+        self._highlight_room_card(card)
 
     def _room_details(self, room, selected, toggle):
         try:
@@ -126,35 +152,44 @@ class CustomerRoomsMixin:
         window.geometry(f'{width}x{height}+{(screen_w-width)//2}+{(screen_h-height)//2}')
         window.grab_set()
         window.bind('<Escape>', lambda _: window.destroy())
+        from hotel.views.customer.home import photo_background
+        photo_background(window)
         header = tk.Frame(window, bg=NAVY, padx=18, pady=12)
-        header.pack(fill='x')
+        header.pack(fill='x', padx=14, pady=(12, 0))
         text(header, window.title(), 16, WHITE, NAVY, 'bold').pack(side='left')
         ttk.Button(header, text='Quay lại', command=window.destroy).pack(side='right')
         gallery = ttk.Frame(window, padding=12)
-        gallery.pack(side='left', fill='both', expand=True)
-        viewer = ttk.Label(gallery, anchor='center')
+        gallery.pack(side='left', fill='both', expand=True, padx=14, pady=14)
+        viewer = tk.Label(gallery, width=1, height=1, bd=0, anchor='center')
         viewer.pack(fill='both', expand=True)
         caption = ttk.Label(gallery, wraplength=440)
         caption.pack(pady=6)
         strip = ttk.Frame(gallery)
         strip.pack()
 
-        def picture(path, size):
+        def picture(path, size, cover=False):
             source_path = Path(path)
             if not source_path.is_absolute():
                 source_path = Path(__file__).resolve().parents[3] / source_path
             try:
                 with Image.open(source_path) as source:
                     img = source.convert('RGB')
-                    img.thumbnail(size, Image.Resampling.LANCZOS)
+                    if cover:
+                        img = ImageOps.fit(img, size, Image.Resampling.LANCZOS)
+                    else:
+                        img.thumbnail(size, Image.Resampling.LANCZOS)
                     return ImageTk.PhotoImage(img, master=window)
             except (OSError, ValueError):
                 return None
 
         def display(index):
             path, label = album[index]
-            viewer.image = picture(path, (max(160, width-370), max(120, height-230)))
-            viewer.configure(image=viewer.image or '', text='' if viewer.image else 'Không mở được ảnh này')
+            def fit_photo(event=None):
+                size = (max(1, viewer.winfo_width()), max(1, viewer.winfo_height()))
+                viewer.image = picture(path, size, cover=True)
+                viewer.configure(image=viewer.image or '', text='' if viewer.image else 'Không mở được ảnh này')
+            viewer.bind('<Configure>', fit_photo)
+            fit_photo()
             caption.configure(text=f"{index+1}/{len(album)}  ·  {label or room['type']}")
             for child in strip.winfo_children():
                 child.destroy()
@@ -178,31 +213,52 @@ class CustomerRoomsMixin:
         else:
             viewer.configure(text='Loại phòng này chưa có ảnh.')
 
-        info = ttk.Frame(window, padding=18)
-        info.pack(side='right', fill='y')
+        shell = tk.Canvas(window, bg=DEEP, bd=0, highlightthickness=0)
+        shell.pack(side='right', anchor='n', padx=(0, 14), pady=14)
+        info = tk.Frame(shell, bg=WHITE)
+        text(info, 'Thông tin phòng', 15, NAVY, WHITE, 'bold').pack(anchor='w', pady=(0, 6))
         start, end, guests, _ = self._search_snapshot
         nights = (date.fromisoformat(end) - date.fromisoformat(start)).days
         facts = [f"Tầng {room['floor']} · Tối đa {room['capacity']} khách"]
         if float(room.get('area_sqm') or 0) > 0:
             facts.append(f"Diện tích: {room['area_sqm']} m²")
-        for line in [*facts, room['description'], 'Tiện nghi: ' + (', '.join(room['amenities']) or 'Chưa cập nhật'),
-                     f'{start} → {end}', room['price'] + ' / đêm trung bình',
-                     f"{nights} đêm: {room['nightly_price'] * nights:,.0f} đ (trước ưu đãi)"]:
+        def checked(line, emphasis=False):
+            row = tk.Frame(info, bg=WHITE)
+            row.pack(fill='x', pady=3)
+            text(row, '✓', 11, '#087759', WHITE, 'bold').pack(side='left', anchor='n', padx=(0, 7))
+            text(row, line, 11 if emphasis else 10, NAVY if emphasis else INK, WHITE,
+                 'bold' if emphasis else 'normal', wraplength=250, justify='left').pack(side='left')
+
+        for line in [*facts, room['description'], 'Tiện nghi: ' + (', '.join(room['amenities']) or 'Chưa cập nhật')]:
             if line:
-                ttk.Label(info, text=line, wraplength=280).pack(anchor='w', pady=4)
+                checked(line)
+        tk.Frame(info, height=1, bg=EDGE).pack(fill='x', pady=7)
+        dates = [date.fromisoformat(value).strftime('%d/%m/%Y') for value in (start, end)]
+        checked(' → '.join(dates))
+        checked(room['price'] + ' / đêm trung bình')
+        checked(f"{nights} đêm: {room['nightly_price'] * nights:,.0f} đ (trước ưu đãi)", True)
 
         def select_room():
             selected.set(not selected.get())
             toggle()
             window.destroy()
 
-        ttk.Button(info, text='Bỏ chọn phòng' if selected.get() else 'Thêm vào phòng đã chọn',
-                   command=select_room).pack(fill='x', pady=5)
+        solid_button(info, 'Bỏ chọn phòng' if selected.get() else 'Thêm vào phòng đã chọn',
+                     select_room, light=True).pack(fill='x', pady=(10, 4))
         def book():
             window.destroy()
             self.book_room(room)
-        ttk.Button(info, text='Đặt riêng phòng này', command=book,
-                   state='normal' if int(guests) <= room['capacity'] else 'disabled').pack(fill='x')
+        single = solid_button(info, 'Đặt riêng phòng này', book)
+        single.configure(state='normal' if int(guests) <= room['capacity'] else 'disabled')
+        single.pack(fill='x')
+        info.update_idletasks()
+        w, h = info.winfo_reqwidth() + 32, info.winfo_reqheight() + 24
+        shell.configure(width=w, height=h)
+        radius = 14
+        shell.create_polygon(radius, 0, w-radius, 0, w, 0, w, radius, w, h-radius,
+                             w, h, w-radius, h, radius, h, 0, h, 0, h-radius,
+                             0, radius, 0, 0, smooth=True, fill=WHITE)
+        shell.create_window(16, 12, anchor='nw', window=info)
 
     def _update_selection(self):
         n=len(self._selected_rooms);capacity=sum(r['capacity'] for r in self._selected_rooms.values())
@@ -304,9 +360,9 @@ class CustomerRoomsMixin:
                       pady=(0, 13))
             text(cell, label, 10, INK, WHITE, 'bold').pack(anchor='w', pady=(0, 6))
             if key in {'checkin', 'checkout'}:
-                booking_date_entry(cell, self._booking_fields[key], self._booking_fields['checkin'], self._booking_fields['checkout'], 10).pack(fill='x')
+                booking_date_entry(cell, self._booking_fields[key], self._booking_fields['checkin'], self._booking_fields['checkout'], 10, field=rounded_field).pack(fill='x')
             else:
-                ttk.Entry(cell, textvariable=self._booking_fields[key],width=16).pack(fill='x', ipady=7)
+                rounded_field(cell, self._booking_fields[key]).pack(fill='x')
             grid.grid_columnconfigure(col, weight=1, uniform='bookingform')
 
         quote_label=text(details,'',12,NAVY,WHITE,'bold',wraplength=250,justify='left');quote_label.pack(anchor='w',pady=12)

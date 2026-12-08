@@ -1,70 +1,79 @@
-from __future__ import annotations
 import tkinter as tk
-from datetime import date, timedelta
-from tkinter import ttk, filedialog
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
-from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success, pretty)
+from tkinter import filedialog, ttk
+
+from hotel.views.components.booking_detail import detail_content, display_date
+from hotel.views.customer.theme import WHITE, MUTED, solid_button, text
+from hotel.views.components.widget_helpers import add_tree, error, success
 
 
 class CustomerLookupMixin:
     def show_lookup(self, booking_code="", phone=""):
+        if not self.c.user:
+            self.app.show_login()
+            return
         self._remember_page('lookup')
         self._clear()
-        self._banner('GRANDSTAY RESERVATION', 'Tra cứu đặt phòng',
-                     'Nhập mã đơn và số điện thoại đã sử dụng khi đặt phòng.')
+        self._banner('GRANDSTAY', 'Lịch sử đặt phòng',
+                     'Chọn mã đơn để xem các phòng đã đặt và chi tiết thanh toán.')
         section = self._section()
-        card = tk.Frame(section, bg=WHITE, highlightbackground=EDGE,
-                        highlightthickness=1, padx=28, pady=26)
-        card.pack(anchor='center', fill='x', padx=60)
-        text(card, 'Tra cứu đặt phòng của bạn', 17, NAVY, WHITE, 'bold').pack(anchor='w')
-        text(card, 'Thông tin đặt phòng được bảo vệ bằng mã đơn và số điện thoại.',
-             10, MUTED, WHITE).pack(anchor='w', pady=(6, 22))
-        code_var, phone_var = tk.StringVar(value=booking_code), tk.StringVar(value=phone)
-        for label, var in [('Mã đặt phòng', code_var), ('Số điện thoại', phone_var)]:
-            text(card, label, 10, INK, WHITE, 'bold').pack(anchor='w', pady=(10, 6))
-            ttk.Entry(card, textvariable=var).pack(fill='x', ipady=7)
-        result = tk.Frame(card, bg=WHITE)
-        result.pack(fill='x', pady=(18, 0))
+        try:
+            rows = self.c.customer_history()
+        except Exception as exc:
+            error(self, exc)
+            return
+        if not rows:
+            text(section, 'Tài khoản của bạn chưa có đơn đặt phòng nào.', 12, MUTED, WHITE).pack(anchor='w')
+            solid_button(section, 'Tìm phòng', self.show_rooms).pack(anchor='w', pady=10)
+        else:
+            columns = [('code', 'Mã đơn', 145), ('room', 'Phòng đã đặt', 190),
+                       ('checkin', 'Ngày nhận', 110), ('checkout', 'Ngày trả', 110),
+                       ('status', 'Trạng thái', 130)]
+            for row in rows:
+                for key in ('checkin', 'checkout'):
+                    row[key] = display_date(row[key])
+            tree = add_tree(section, columns, rows, height=min(8, len(rows)), row_key='code')
+            result = tk.Frame(section, bg=WHITE)
+            result.pack(fill='x')
 
-        def lookup():
-            try:
-                booking = self.c.lookup(code_var.get(), phone_var.get())
+            def show_detail(*_):
                 for child in result.winfo_children():
                     child.destroy()
-                from hotel.views.components.booking_detail import detail_content
-                detail_content(result, booking)
+                if not tree.selection():
+                    return
+                code = tree.selection()[0]
+                try:
+                    booking = self.c.lookup(code)
+                    detail_content(result, booking)
+                except Exception as exc:
+                    error(self, exc)
+                    return
+
+                def payment():
+                    from hotel.views.components.booking_payment import show_booking_payment
+                    try:
+                        show_booking_payment(self, self.c, code, on_verified=lambda _: self.show_lookup(code))
+                    except Exception as exc:
+                        error(self, exc)
+
+                def invoice():
+                    path = filedialog.asksaveasfilename(parent=self, defaultextension='.pdf',
+                        initialfile=f'hoa_don_{code}.pdf', filetypes=[('PDF', '*.pdf')])
+                    if path:
+                        try:
+                            self.c.export_invoice(booking['invoice_id'], path)
+                            success(self, 'Đã tải hóa đơn PDF: ' + path)
+                        except Exception as exc:
+                            error(self, exc)
 
                 if booking.get('online_payment'):
-                    def open_payment():
-                        from hotel.views.components.booking_payment import show_booking_payment
-                        try:
-                            if not self.c.user:
-                                try:
-                                    self.c.booking_payment_status(booking['code'])
-                                except PermissionError:
-                                    self.c.request_guest_payment_otp(booking['code'],phone_var.get())
-                                    otp=form_dialog(self,'Xác minh email của đơn',[('otp','OTP gửi tới email đặt phòng','')])
-                                    if otp is None: return
-                                    self.c.verify_guest_payment_otp(booking['code'],phone_var.get(),otp['otp'])
-                            show_booking_payment(self,self.c,booking['code'],on_verified=lambda _: lookup())
-                        except Exception as exc: error(self,exc)
-                    solid_button(result,'Thanh toán / kiểm tra đối soát →',open_payment).pack(anchor='w',pady=(10,0))
+                    solid_button(result, 'Thanh toán / kiểm tra đối soát', payment).pack(anchor='w', pady=5)
                 if booking.get('has_invoice'):
-                    def download_invoice():
-                        path = filedialog.asksaveasfilename(
-                            parent=self, defaultextension='.pdf',
-                            initialfile=f"hoa_don_{booking['code']}.pdf",
-                            filetypes=[('PDF', '*.pdf')])
-                        if path:
-                            self.c.export_invoice(booking['invoice_id'], path, code=code_var.get(), phone=phone_var.get())
-                            success(self, 'Đã tải hóa đơn PDF:\n' + path)
-                    solid_button(result, 'Tải hóa đơn PDF ↗', download_invoice, light=True).pack(anchor='w', pady=(10, 0))
-            except Exception as exc:
-                for child in result.winfo_children():
-                    child.destroy()
-                text(result, str(exc), 10, '#a33b32', WHITE, wraplength=600).pack(anchor='w')
+                    solid_button(result, 'Tải hóa đơn PDF', invoice, light=True).pack(anchor='w', pady=5)
 
-        solid_button(card, 'Tra cứu →', lookup).pack(anchor='w', pady=(20, 0))
-        if booking_code and phone:
-            lookup()
+            tree.bind('<<TreeviewSelect>>', show_detail)
+            if booking_code and tree.exists(booking_code):
+                tree.selection_set(booking_code)
+                tree.see(booking_code)
+        solid_button(section, 'Liên kết đơn đã đặt tại quầy', self.request_old_history,
+                     light=True).pack(anchor='w', pady=12)
         self._footer()

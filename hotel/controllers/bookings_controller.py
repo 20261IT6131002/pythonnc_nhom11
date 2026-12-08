@@ -178,10 +178,14 @@ class BookingsControllerMixin:
                 self._guest_payment_codes = codes
             return booking.code
 
-    def lookup(self, code, phone):
+    def lookup(self, code, phone=None):
         with self._session() as db:
             booking = db.scalar(select(Booking).where(Booking.code == str(code).strip().upper()))
-            if not booking or not (phones_match(booking.customer.phone, phone) or booking.customer.phone == str(phone).strip()):
+            if phone is None:
+                user = self._require_user(db)
+                if user.role != 'customer' or not booking or booking.customer.user_id != user.id:
+                    raise ValueError('Không tìm thấy đơn trong lịch sử của bạn.')
+            elif not booking or not (phones_match(booking.customer.phone, phone) or booking.customer.phone == str(phone).strip()):
                 raise ValueError('Không tìm thấy đơn đúng mã và số điện thoại.')
             from hotel.models.entities import BookingPaymentRequest
             request = db.get(BookingPaymentRequest, booking.id)
@@ -190,9 +194,12 @@ class BookingsControllerMixin:
             inv_due = business.invoice_due(booking.invoice) if has_inv else None
             from hotel.services import booking_payment
             payment_state = booking_payment.state(booking, request) if request else None
+            rooms = [assignment.room for assignment in booking.room_assignments] or [booking.room]
             return {
                 'id': booking.id,
-                'code': booking.code, 'room': ', '.join(r.room.number for r in booking.room_assignments) if booking.room_assignments else booking.room.number,
+                'code': booking.code, 'room': ', '.join(room.number for room in rooms),
+                'room_type': rooms[0].room_type.name if len(rooms) == 1 else '\n'.join(
+                    f'{room.number}: {room.room_type.name}' for room in rooms),
                 'checkin': str(booking.checkin_date), 'checkout': str(booking.checkout_date),
                 'status': business.effective_booking_status(booking), 'customer': booking.customer.full_name,
                 'deposit': vnd(dep_total),

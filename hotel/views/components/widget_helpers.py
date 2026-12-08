@@ -36,14 +36,11 @@ def refresh_booking_dates(checkin, checkout):
         adjust_checkout(checkin, checkout)
 
 
-def date_entry(parent, variable, width=16, *, min_date=None, on_select=None):
+def date_entry(parent, variable, width=16, *, min_date=None, on_select=None, field=None):
     """Read-only calendar. min_date may be a date or a callable evaluated on selection.
 
     Historical filters remain unrestricted unless the caller explicitly supplies a bound.
     """
-    holder = ttk.Frame(parent)
-    entry = ttk.Entry(holder, textvariable=variable, width=width, state='readonly')
-    entry.pack(side='left', fill='x', expand=True)
 
     def lower_bound():
         return min_date() if callable(min_date) else min_date
@@ -133,16 +130,29 @@ def date_entry(parent, variable, width=16, *, min_date=None, on_select=None):
         y = owner.winfo_rooty() + 40
         popup.geometry(f'+{x}+{y}')
 
+    if field:
+        return field(parent, variable, command=open_picker)
+    holder = ttk.Frame(parent)
+    entry = ttk.Entry(holder, textvariable=variable, width=width, state='readonly')
+    entry.pack(side='left', fill='x', expand=True)
     ttk.Button(holder, text='📅', width=3, command=open_picker).pack(side='left', padx=(4, 0))
     ttk.Button(holder, text='×', width=2, command=lambda: variable.set('')).pack(side='left', padx=(2, 0))
     return holder
 
 
-def booking_date_entry(parent, variable, checkin, checkout, width=16):
+def booking_date_entry(parent, variable, checkin, checkout, width=16, *, field=None):
     if variable is checkin:
         return date_entry(parent, variable, width, min_date=hotel_today,
-                          on_select=lambda: adjust_checkout(checkin, checkout))
-    return date_entry(parent, variable, width, min_date=lambda: checkout_minimum(checkin))
+                          on_select=lambda: adjust_checkout(checkin, checkout), field=field)
+    return date_entry(parent, variable, width, min_date=lambda: checkout_minimum(checkin), field=field)
+
+
+def center_dialog(dialog, width=0, height=0):
+    dialog.update_idletasks()
+    screen_w, screen_h = dialog.winfo_screenwidth(), dialog.winfo_screenheight()
+    w = min(width or dialog.winfo_reqwidth(), screen_w - 32)
+    h = min(height or dialog.winfo_reqheight(), screen_h - 90)
+    dialog.geometry(f'{w}x{h}+{(screen_w-w)//2}+{(screen_h-h)//2-12}')
 
 
 def form_dialog(parent, title, fields, *, locked_fields=()):
@@ -207,11 +217,7 @@ def form_dialog(parent, title, fields, *, locked_fields=()):
     dialog.bind('<Return>', submit)
     dialog.bind('<Escape>', cancel)
     dialog.protocol('WM_DELETE_WINDOW', cancel)
-    dialog.update_idletasks()
-    root = parent.winfo_toplevel()
-    x = root.winfo_rootx() + max(0, (root.winfo_width() - dialog.winfo_width()) // 2)
-    y = root.winfo_rooty() + max(0, (root.winfo_height() - dialog.winfo_height()) // 2)
-    dialog.geometry(f'+{x}+{y}')
+    center_dialog(dialog)
     dialog.grab_set()
     if first:
         first.focus_set()

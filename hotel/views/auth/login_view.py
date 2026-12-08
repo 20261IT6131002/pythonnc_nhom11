@@ -1,18 +1,23 @@
 """GrandStay sign-in, email registration and OTP recovery screens (N1)."""
 from __future__ import annotations
 
+from math import cos
+from pathlib import Path
+from time import monotonic
+
+from PIL import Image, ImageOps, ImageTk
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from hotel.views.components.theme import (BACKGROUND, EDGE, FONT, GOLD, GOLD_LIGHT,
-                                           INK, MUTED, NAVY, WHITE, brand, hotel_art)
+from hotel.views.customer.theme import (BACKGROUND, EDGE, FONT, GOLD, GOLD_LIGHT,
+                                           INK, MUTED, NAVY, WHITE, brand)
 from hotel.views.components.widget_helpers import error, form_dialog
 
 
-DEEP_BLUE = '#102F49'
+DEEP_BLUE = '#07548b'
 PANEL_BG = '#FFFFFF'
-FIELD_BG = '#F5F8FC'
-PALE_BLUE = '#E8F1F9'
+FIELD_BG = BACKGROUND
+PALE_BLUE = '#e5f4ff'
 
 
 class LoginView(tk.Frame):
@@ -26,8 +31,7 @@ class LoginView(tk.Frame):
         header = tk.Frame(self, bg=WHITE, height=78,
                           highlightbackground=EDGE, highlightthickness=1)
         header.pack(fill='x')
-        header.pack_propagate(False)
-        brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=38, pady=15)
+        brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=38, pady=8)
         tk.Button(header, text='←  Quay lại', command=app.back_from_login,
                   font=(FONT, 10, 'bold'), bg=WHITE, fg=DEEP_BLUE,
                   activeforeground=GOLD, bd=0, relief='flat',
@@ -42,19 +46,28 @@ class LoginView(tk.Frame):
         body.grid_columnconfigure(1, weight=1, uniform='auth_halves')
         self.left = tk.Frame(body, bg=DEEP_BLUE)
         self.left.grid(row=0, column=0, sticky='nsew')
-        left_text = tk.Frame(self.left, bg=DEEP_BLUE, padx=38, pady=30)
-        left_text.pack(fill='x')
-        self._label(left_text, 'GRANDSTAY  •  SECURE ACCESS', 10, GOLD_LIGHT,
-                    DEEP_BLUE, 'bold').pack(anchor='w', pady=(0, 17))
-        self._label(left_text, 'Trải nghiệm lưu trú\ntrọn vẹn hơn.', 25, WHITE,
-                    DEEP_BLUE, 'bold', justify='left').pack(anchor='w')
-        self._label(left_text, 'Chào mừng bạn đến với GrandStay.\n'
-                    'Quản lý chuyến đi dễ dàng và bảo mật.', 10, '#BBCCDA',
-                    DEEP_BLUE, justify='left').pack(anchor='w', pady=(14, 0))
-        illustration = tk.Canvas(self.left, bg=DEEP_BLUE, highlightthickness=0, height=290)
-        illustration.pack(fill='both', expand=True, padx=22, pady=(4, 8))
-        illustration.bind('<Configure>', lambda ev: hotel_art(
-            illustration, max(50, ev.width), max(50, ev.height)))
+        cover = tk.Canvas(self.left, bg=DEEP_BLUE, highlightthickness=0)
+        cover.pack(fill='both', expand=True)
+        with Image.open(Path(__file__).resolve().parents[3] / 'assets' / 'grandstay-exterior.png') as source:
+            exterior = source.convert('RGB')
+        picture = cover.create_image(0, 0, anchor='nw')
+        start = monotonic()
+        timer = None
+
+        def animate():
+            nonlocal timer
+            offset = round(12 * (1 - cos((monotonic() - start) / 7)))
+            cover.coords(picture, 0, -offset)
+            timer = cover.after(100, animate)
+
+        def resize_cover(event):
+            size = (max(1, event.width), max(1, event.height) + 24)
+            cover.photo = ImageTk.PhotoImage(ImageOps.fit(exterior, size), master=cover)
+            cover.itemconfigure(picture, image=cover.photo)
+
+        cover.bind('<Configure>', resize_cover)
+        cover.bind('<Destroy>', lambda _: cover.after_cancel(timer) if timer else None)
+        animate()
 
         self.right = tk.Frame(body, bg=FIELD_BG)
         self.right.grid(row=0, column=1, sticky='nsew')
@@ -82,8 +95,6 @@ class LoginView(tk.Frame):
                         font=(FONT, size, weight), **options)
 
     def _heading(self, eyebrow, title, description):
-        self._label(self.panel, eyebrow.upper(), 10, '#9F793F', WHITE, 'bold').pack(
-            anchor='w', pady=(14, 8))
         self._label(self.panel, title, 25, DEEP_BLUE, WHITE, 'bold').pack(anchor='w')
         self._label(self.panel, description, 10, MUTED, WHITE,
                     justify='left', wraplength=390).pack(anchor='w', pady=(8, 17))
@@ -100,7 +111,7 @@ class LoginView(tk.Frame):
 
     def _button(self, caption, callback, primary=True):
         button = tk.Button(self.panel, text=caption, command=callback,
-                           bg=DEEP_BLUE if primary else PALE_BLUE,
+                           bg='#006eaf' if primary else PALE_BLUE,
                            fg=WHITE if primary else DEEP_BLUE,
                            activebackground='#285477' if primary else '#D4E7F6',
                            activeforeground=WHITE if primary else DEEP_BLUE,
@@ -117,7 +128,7 @@ class LoginView(tk.Frame):
                   font=(FONT, 10, 'bold')).pack(pady=(10, 0))
 
     def _tabs(self):
-        tabs = tk.Frame(self.panel, bg='#EDF2F7', padx=5, pady=5)
+        tabs = tk.Frame(self.panel, bg=PALE_BLUE, padx=5, pady=5)
         tabs.pack(fill='x', pady=(0, 10))
         tabs.grid_columnconfigure(0, weight=1, uniform='auth_tabs')
         tabs.grid_columnconfigure(1, weight=1, uniform='auth_tabs')
@@ -126,7 +137,7 @@ class LoginView(tk.Frame):
             active = self.mode == mode
             tk.Button(tabs, text=caption, command=lambda mode=mode: self._switch(mode),
                       font=(FONT, 11, 'bold'), cursor='hand2', relief='flat', bd=0,
-                      bg=DEEP_BLUE if active else '#EDF2F7',
+                      bg=DEEP_BLUE if active else PALE_BLUE,
                       fg=WHITE if active else '#4F657A',
                       activebackground='#285477', activeforeground=WHITE,
                       pady=12).grid(row=0, column=col, sticky='ew')
@@ -137,7 +148,7 @@ class LoginView(tk.Frame):
         height = self.form_canvas.winfo_height()
         if width <= 1 or height <= 1:
             return
-        self.form_canvas.itemconfigure(self.panel_window, width=max(1, width - 52))
+        self.form_canvas.itemconfigure(self.panel_window, width=max(1, min(510, width - 40)))
         form_height = self.panel.winfo_reqheight()
         top = max(22, (height - form_height) // 2)
         self.form_canvas.coords(self.panel_window, width // 2, top)
@@ -177,8 +188,6 @@ class LoginView(tk.Frame):
             self._button('Đăng nhập  →', self._login)
             self._link('Chưa có tài khoản? Đăng ký bằng email', 'register')
             self._link('Quên mật khẩu? Nhận mã OTP', 'forgot')
-            self._label(self.panel, '🔒  Mật khẩu được bảo vệ bằng PBKDF2-SHA256.',
-                        9, '#8795A4', WHITE).pack(pady=(20, 0))
             self.fields['password'].bind('<Return>', lambda _event: self._login())
         elif self.mode == 'register':
             self._heading('Tạo tài khoản', 'Gia nhập GrandStay',

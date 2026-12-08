@@ -2,14 +2,14 @@
 import tkinter as tk
 from tkinter import ttk
 
-from hotel.views.components.widget_helpers import add_tree, error, pretty
+from hotel.views.components.widget_helpers import add_tree, center_dialog, error, pretty
 
 
 def show_booking_services(parent, controller, booking_id):
     details = controller.booking_service_details(booking_id)
     dialog = tk.Toplevel(parent)
     dialog.title(f"Dịch vụ và chi phí — {details['code']}")
-    dialog.geometry('1080x650')
+    center_dialog(dialog, 1080, 650)
     dialog.minsize(760, 480)
     dialog.transient(parent.winfo_toplevel())
     panel = ttk.Frame(dialog, padding=18)

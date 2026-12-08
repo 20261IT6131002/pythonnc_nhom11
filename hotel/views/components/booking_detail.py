@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 from datetime import date
 from hotel.views.components.theme import BACKGROUND, EDGE, FONT, INK, MUTED, NAVY, WHITE
-from hotel.views.components.widget_helpers import pretty
+from hotel.views.components.widget_helpers import center_dialog, pretty
 
 STATUS = {
     'pending': ('#fff3d9','#865c18'), 'confirmed': ('#e4f3e9','#246443'),
@@ -39,6 +39,7 @@ def detail_content(parent, data, row=None):
     items=[('Khách hàng',data['customer']),('Phòng',data['room']),('Ngày nhận',display_date(data['checkin'])),('Ngày trả',display_date(data['checkout']))]
     if row.get('phone'): items.append(('Điện thoại',row['phone']))
     if row.get('guests'): items.append(('Số khách',row['guests']))
+    items.append(('Loại phòng', data['room_type']))
     for i,(label,val) in enumerate(items):
         cell=tk.Frame(grid,bg=BACKGROUND,padx=10,pady=7);cell.grid(row=i//2,column=i%2,sticky='nsew',padx=3,pady=3)
         tk.Label(cell,text=label,bg=BACKGROUND,fg=MUTED,font=(FONT,9)).pack(anchor='w')
@@ -81,4 +82,5 @@ def staff_detail(view, row, on_work=None):
     frame.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
     canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
     detail_content(frame,data,row)
+    center_dialog(dialog, 820, 700)
     return dialog

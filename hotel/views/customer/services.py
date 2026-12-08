@@ -2,7 +2,7 @@ from __future__ import annotations
 import tkinter as tk
 from datetime import date, timedelta
 from tkinter import ttk, filedialog
-from hotel.views.components.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
+from hotel.views.customer.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD_LIGHT, INK, MUTED, NAVY, SIDEBAR, SIDEBAR_HOVER, WHITE, brand, hotel_art, solid_button, text)
 from hotel.views.components.widget_helpers import (add_tree, choice_id, error, form_dialog, success)
 from hotel.views.components.service_forms import request_service_dialog
 from hotel.views.pages import TABLE_COLUMNS

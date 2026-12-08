@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from hotel.models.entities import Booking, Customer, CustomerLinkRequest, User, BookingPaymentRequest
 from hotel.models.common import utc_now
-from hotel.services.business import effective_booking_status, log_event
+from hotel.services.business import assigned_room_numbers, effective_booking_status, log_event
 from hotel.services.phone import normalize_phone, phones_match
 
 
@@ -14,8 +14,8 @@ def history(db, user):
     if user.role != 'customer':
         raise PermissionError('Chỉ tài khoản khách hàng được xem lịch sử của mình.')
     records = db.scalars(select(Booking).join(Customer).where(
-        Customer.user_id == user.id).order_by(Booking.id.desc()).limit(100)).all()
-    return [{'id': b.id, 'code': b.code, 'room': b.room.number,
+        Customer.user_id == user.id).order_by(Booking.id.desc())).all()
+    return [{'id': b.id, 'code': b.code, 'room': assigned_room_numbers(b),
              'checkin': str(b.checkin_date), 'checkout': str(b.checkout_date),
              'status': effective_booking_status(b), 'customer': b.customer.full_name,
              'online_payment': db.get(BookingPaymentRequest,b.id) is not None} for b in records]
