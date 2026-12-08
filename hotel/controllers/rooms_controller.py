@@ -53,6 +53,14 @@ class RoomsControllerMixin:
             actor = self._require_staff(db, admin=True)
             catalog.delete_room_rate(db, actor, rate_id)
 
+    def public_room_album(self, room_id):
+        with self._session() as db:
+            rows = db.execute(select(RoomImage.image_url, RoomImage.caption)
+                .join(Room, Room.room_type_id == RoomImage.room_type_id)
+                .where(Room.id == int(room_id), Room.active.is_(True))
+                .order_by(RoomImage.sort_order, RoomImage.id))
+            return [(path, caption) for path, caption in rows]
+
     def room_images(self, room_type_id):
         with self._session() as db:
             self._require_staff(db, admin=True)
