@@ -261,37 +261,23 @@ class BillingControllerMixin:
             return target
 
     def suggest_refund(self, booking_id):
-        """Gợi ý số tiền hoàn hủy theo chính sách khách sạn."""
+        """Chính sách hiện tại: không áp dụng hoàn tiền trong hệ thống."""
         with self._session() as db:
             self._require_staff(db)
             booking = self._must(db, Booking, booking_id)
             from hotel.models.entities import BookingPaymentRequest
             request = db.get(BookingPaymentRequest, booking.id)
             if request and request.status == 'late_received':
-                limit = finance.booking_net_paid(booking)
-                return {'suggested_amount':limit,'refundable_limit':limit,'policy':'Khoản chuyển đến muộn: hoàn toàn bộ số tiền thực nhận.','days_ahead':0}
-            if booking.status in ('confirmed','checked_in'):
-                balance = business.room_balance(db, booking)
-                if booking.invoice:
-                    balance['excess'] = max(Decimal('0'), finance.booking_net_paid(booking) - booking.invoice.total_amount)
-                if balance['excess'] > 0:
-                    return {'suggested_amount':balance['excess'],'refundable_limit':finance.booking_net_paid(booking),'policy':'Tiền thừa sau khi điều chỉnh đơn; hoàn sau khi kiểm tra chi phí.','days_ahead':0}
+                return {'suggested_amount': Decimal('0'), 'refundable_limit': Decimal('0'),
+                        'policy': 'Khoản thanh toán đến muộn sau khi hết hạn giữ chỗ. Liên hệ lễ tân để xử lý ngoài hệ thống.',
+                        'days_ahead': 0}
             return finance.suggest_cancellation_refund(booking)
 
     def record_refund(self, booking_id, amount, method, reason='', send_email=True, deposit_id=None):
-        """Ghi nhận hoàn tiền (hoàn cọc, hủy phòng, trả thừa)."""
+        """Chức năng hoàn tiền trong ứng dụng đã được tắt."""
         with self._session() as db:
-            actor = self._require_staff(db)
-            booking = self._must(db, Booking, booking_id)
-            refund = finance.record_refund(db, booking, amount, method, reason, actor, deposit_id=deposit_id)
-            refund_id = refund.id
-            if send_email:
-                try:
-                    pdf_bytes = pdf_service.refund_receipt_pdf(refund, booking)
-                    finance_mailer.send_refund_notification(booking, refund, pdf_bytes, delivery=self._email_delivery(db))
-                except Exception as exc:
-                    self._mail_failed(db,actor,booking_id,exc)
-            return refund_id
+            self._require_staff(db)
+            raise ValueError('Hệ thống hiện không áp dụng chức năng hoàn tiền.')
 
     def export_refund_receipt(self, refund_id, path):
         """Xuất phiếu chi hoàn tiền ra tệp PDF."""

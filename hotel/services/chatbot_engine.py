@@ -277,7 +277,6 @@ def execute(db, role, user_id, action, args, context):
         return (f'Từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}:\n'
                 f'• Thu thanh toán: {_vnd(rep["payments_total"])}\n'
                 f'• Thu đặt cọc: {_vnd(rep["deposits_total"])}\n'
-                f'• Hoàn tiền: {_vnd(rep["refunds_total"])}\n'
                 f'• Thực thu thuần: {_vnd(rep["net_revenue"])}\n'
                 'Đây là dòng tiền, không phải doanh thu kế toán.'), {}, None
     if action == 'revenue_compare':

@@ -93,7 +93,7 @@ def show_booking_payment(parent, controller, code, on_verified=None):
                     f"Đơn {code} đã được xác nhận thanh toán {Decimal(res['amount']):,.0f} VND.")
         if st == 'late_received':
             return (False, 'Giao dịch đến sau khi hết hạn giữ chỗ',
-                    f"Đơn {code} đã hết thời gian giữ phòng 15 phút. Khoản tiền đã được ghi nhận để lễ tân hỗ trợ hoàn tiền.")
+                    f"Đơn {code} đã hết thời gian giữ phòng 15 phút. Khoản tiền đã được ghi nhận, vui lòng liên hệ lễ tân để xử lý.")
         return (False, 'Thanh toán chưa hoàn tất',
                 res.get('review_note') or 'Giao dịch không thành công. Bạn có thể thử thanh toán lại trong thời gian giữ chỗ.')
 
@@ -134,7 +134,7 @@ def show_booking_payment(parent, controller, code, on_verified=None):
                 error(dlg, exc)
 
     receipt_button = ttk.Button(body, text='Tải phiếu thu PDF', command=receipt)
-    label('Không thanh toán khi đơn hết hạn. Nếu giao dịch trừ tiền sau khi hết hạn giữ chỗ, liên hệ lễ tân để xử lý hoàn tiền.', False, MUTED)
+    label('Không thanh toán khi đơn hết hạn. Nếu giao dịch trừ tiền sau khi hết hạn giữ chỗ, liên hệ lễ tân để xử lý.', False, MUTED)
 
     delivered = False
 
@@ -151,8 +151,8 @@ def show_booking_payment(parent, controller, code, on_verified=None):
             'verified': f'✓ ĐẶT PHÒNG THÀNH CÔNG · Mã: {code}',
             'expired': 'Hết hạn giữ phòng · Không thanh toán thêm',
             'cancelled': 'Đơn đã hủy',
-            'late_received': 'Đã nhận tiền VNPay sau hạn · Chờ lễ tân hoàn tiền',
-            'late_refunded': 'Đã hoàn tiền chuyển đến muộn',
+            'late_received': 'Đã nhận tiền VNPay sau hạn · Liên hệ lễ tân để xử lý',
+            'late_refunded': 'Đã xử lý tiền chuyển đến muộn',
         }
         status.config(text=labels.get(st, st), fg=GREEN if st == 'verified' else (WARN if st in ('rejected', 'expired', 'late_received') else NAVY))
 

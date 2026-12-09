@@ -303,23 +303,6 @@ class BookingsScreenMixin:
                                            values['reference'], values['notes'])
             self._done(f"Đã ghi nhận tiền đặt cọc thành công cho đơn {row['code']}.")
 
-    def _booking_refund(self):
-        row = self._chosen()
-        suggest = self.c.suggest_refund(row['id'])
-        limit = suggest['refundable_limit']
-        if limit <= 0:
-            raise ValueError(f"Đơn {row['code']} chưa có khoản thanh toán hay tiền cọc nào để hoàn lại.")
-
-        values = form_dialog(self, f"Xử lý hoàn tiền cho đơn #{row['code']}",
-            [('policy', 'Quy định khách sạn', suggest['policy']),
-             ('amount', f"Số tiền hoàn (Tối đa {limit:,.0f} VND)", str(int(suggest['suggested_amount']))),
-             ('method', 'Hình thức hoàn', 'bank_transfer', ['bank_transfer', 'cash', 'card_manual']),
-             ('reason', 'Lý do hoàn tiền', 'Khách hủy phòng / Trả cọc')])
-        if values is not None:
-            if not messagebox.askyesno('Xác nhận hoàn tiền','Đã thực sự hoàn khoản này cho khách?',parent=self):return
-            ref_id = self.c.record_refund(row['id'], values['amount'], values['method'], values['reason'])
-            self._done(f"Đã hoàn {values['amount']} VND thành công cho đơn {row['code']} (Mã phiếu: REF-{ref_id}).")
-
     def _calendar(self):
         top = tk.Frame(self.body, bg=WHITE, padx=12, pady=8, highlightbackground=EDGE, highlightthickness=1)
         top.pack(fill='x')

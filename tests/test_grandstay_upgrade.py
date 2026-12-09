@@ -20,7 +20,7 @@ from hotel.services.grandstay_presentation import payment_label
     ('verified',0,True,10000,700000,'checked_in','Hóa đơn còn phải thu'),
     ('verified',0,True,0,700000,'checked_out','Đã thanh toán đủ'),
     ('awaiting',None,False,None,0,'pending','Chờ thanh toán'),
-    ('late_received',None,False,None,700000,'cancelled','Tiền đến muộn · chờ hoàn'),
+    ('late_received',None,False,None,700000,'cancelled','Tiền đến muộn · liên hệ lễ tân xử lý'),
     ('verified',0,False,None,700000,'cancelled','Đơn đã hủy / hết hiệu lực · xem chi tiết giao dịch'),
 ])
 def test_payment_labels(state,due,inv,inv_due,deposit,status,expected):

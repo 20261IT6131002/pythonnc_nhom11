@@ -77,7 +77,7 @@ def admin_dashboard(view):
     for i,(name,val,tab) in enumerate(entries):
         box=card(kpi,padx=14,pady=12);box.grid(row=0,column=i,sticky='nsew',padx=4,pady=3);kpi.columnconfigure(i,weight=1,uniform='kpi');label(box,name,9,MUTED,bold=True).pack(anchor='w');label(box,val,19,TEAL,bold=True,wraplength=160,justify='left').pack(anchor='w',pady=8);button(box,'Chi tiết →',lambda t=tab:view._on_nav(t)).pack(anchor='w')
     mid=frame(body,BG);mid.pack(fill='x',pady=12);mid.columnconfigure(0,weight=3);mid.columnconfigure(1,weight=2)
-    chart=card(mid,padx=14,pady=14);chart.grid(row=0,column=0,sticky='nsew',padx=(4,6));label(chart,'Dòng tiền 30 ngày',16,bold=True).pack(anchor='w');label(chart,'Thực thu = thu thanh toán + cọc − hoàn tiền',10,MUTED).pack(anchor='w',pady=5)
+    chart=card(mid,padx=14,pady=14);chart.grid(row=0,column=0,sticky='nsew',padx=(4,6));label(chart,'Dòng tiền 30 ngày',16,bold=True).pack(anchor='w');label(chart,'Thực thu = thu thanh toán + tiền đặt cọc',10,MUTED).pack(anchor='w',pady=5)
     try:
         from hotel.views.admin.dashboard import period_series
         from hotel.services.admin_reports import chart as chart_spec

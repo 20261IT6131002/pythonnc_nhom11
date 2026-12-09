@@ -20,7 +20,7 @@ STAFF_STATUS = {
 }
 PAYMENT = {'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh',
            'rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy',
-           'late_received':'Đã nhận tiền đến muộn, chờ hoàn','late_refunded':'Đã hoàn tiền đến muộn'}
+           'late_received':'Đã nhận tiền đến muộn · liên hệ lễ tân xử lý','late_refunded':'Đã xử lý tiền đến muộn'}
 
 def display_date(raw):
     try: return date.fromisoformat(str(raw)).strftime('%d/%m/%Y')
@@ -58,7 +58,7 @@ def detail_content(parent, data, row=None):
     if data.get('has_invoice'):
         amounts.extend([('Tổng hóa đơn',data.get('total_amount')),('Còn phải thu',data.get('due'))])
     elif data.get('online_payment_state')=='verified':
-        amounts.extend([('Tiền phòng còn phải thu',data.get('room_balance_due')),('Tiền thừa',data.get('room_excess'))])
+        amounts.append(('Tiền phòng còn phải thu',data.get('room_balance_due')))
     else: amounts.append(('Tình trạng',data.get('payment_status')))
     for label,val in amounts:
         if val is None: continue

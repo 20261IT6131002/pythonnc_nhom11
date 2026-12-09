@@ -76,7 +76,7 @@ def execute_front(db,action,args):
     if action=='desk_booking':
         b=db.scalar(select(Booking).where(Booking.code==args.get('code','')))
         if not b:return 'Không tìm thấy đơn đặt phòng này. Bạn kiểm tra lại mã nhé.',None
-        statuses={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang lưu trú','checked_out':'Đã trả phòng','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn, chờ hoàn','late_refunded':'Đã hoàn tiền đến muộn','expired':'Hết hạn','no_show':'Không đến'}
+        statuses={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang lưu trú','checked_out':'Đã trả phòng','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn · liên hệ lễ tân xử lý','late_refunded':'Đã xử lý tiền đến muộn','expired':'Hết hạn','no_show':'Không đến'}
         state=business.effective_booking_status(b)
         reply=f'Đơn {b.code} – phòng {business.assigned_room_numbers(b)}.\nKhách: {b.customer.full_name} ({b.guests} người).\nNhận phòng: {b.checkin_date:%d/%m/%Y}; trả phòng: {b.checkout_date:%d/%m/%Y}.\nTrạng thái: {statuses.get(state,state)}.'
         request=db.get(BookingPaymentRequest,b.id)

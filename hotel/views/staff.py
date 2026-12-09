@@ -288,7 +288,6 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(extra, 'Áp dụng khuyến mãi', self._apply_promotion)
             self._button(extra, 'Ghi nhận đặt cọc', self._booking_deposit)
             self._button(extra, 'Đối soát online', self._review_online_payment, True)
-            self._button(extra, 'Hoàn tiền', self._booking_refund)
         elif tab == 'staying':
             self._button(bar, 'Danh sách người lưu trú', self._booking_guests, True)
             self._button(bar, 'Dịch vụ & chi phí', self._booking_service_details)
@@ -307,13 +306,11 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._button(bar, 'Đối soát online', self._review_online_payment, True)
             self._button(bar, 'Xuất phiếu cọc PDF', self._deposit_pdf)
             self._button(bar, 'Gửi email phiếu cọc', self._deposit_email)
-            self._button(bar, 'Hoàn cọc', self._refund_deposit)
         elif tab == 'invoices':
             self._button(bar, 'Ghi nhận thanh toán', self._payment, True)
             self._button(bar, 'Xuất hóa đơn PDF', self._invoice_pdf)
             self._button(bar, 'Gửi hóa đơn Email', self._invoice_email)
             self._button(bar, 'Chi tiết hóa đơn', self._invoice_details)
-            self._button(bar, 'Hoàn tiền', self._refund_invoice)
             if not self.admin:
                 extra = ttk.Frame(panel); extra.pack(fill='x', pady=(0, 6))
                 def back_to_booking():
@@ -323,16 +320,11 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
                     self._desk_selected = str(match['id']); self._desk_filter = 'all'; self._desk_query = code
                     self._on_nav('bookings')
                 self._button(extra, 'Quay lại đơn đặt phòng', back_to_booking)
-        elif tab == 'refunds':
-            self._button(bar, 'Ghi nhận hoàn tiền', self._record_refund, True)
-            self._button(bar, 'Xuất phiếu hoàn PDF', self._refund_pdf)
-            self._button(bar, 'Gửi email hoàn tiền', self._refund_email)
-        if tab in ('invoices', 'deposits', 'refunds'):
+        if tab in ('invoices', 'deposits'):
             all_rows = list(self.rows)
             status_options = {
                 'invoices': ['Tất cả', 'Còn thiếu', 'Đã thanh toán đủ'],
-                'deposits': ['Tất cả', 'Đã nhận', 'Đã hoàn cọc', 'Đã cấn trừ'],
-                'refunds': ['Tất cả', 'Đã hoàn tất'],
+                'deposits': ['Tất cả', 'Đã nhận', 'Đã cấn trừ'],
             }[tab]
             filter_bar = ttk.Frame(panel)
             filter_bar.pack(fill='x', pady=(0, 8))
