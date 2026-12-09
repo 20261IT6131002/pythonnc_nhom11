@@ -123,6 +123,11 @@ class RoomsControllerMixin:
             actor = self._require_staff(db, admin=True)
             catalog.toggle_room(db, actor, self._must(db, Room, row_id))
 
+    def available_room_count(self, checkin, checkout, room_type_id=None):
+        start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)
+        with self._session() as db:
+            return len(list(business.find_rooms(db, start, end, guests=1, room_type_id=room_type_id)))
+
     def available(self, checkin, checkout, guests=1, room_type_id=None,
                   amenity_id=None, min_price=None, max_price=None):
         start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)

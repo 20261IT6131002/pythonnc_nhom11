@@ -68,14 +68,56 @@ class CustomerHomeMixin:
             grid.columnconfigure(i,weight=2 if i<2 else 1)
             text(cell,label,10,INK,WHITE,'bold').pack(anchor='w',pady=(0,5))
             if i<2: booking_date_entry(cell,variable,self.start,self.end,12, field=rounded_field).pack(fill='x')
-            else: rounded_field(cell, variable, choices=range(1, 31)).pack(fill='x')
+            else: rounded_field(cell, variable, choices=range(1, 31), visible_rows=10).pack(fill='x')
         if include_type:
-            choices=['Tất cả']+[t['name'] for t in self.c.public_types()]
+            type_ids = {t['name']: t['id'] for t in self.c.public_types()}
+            choices=['Tất cả', *type_ids]
             if self.type_name.get() not in choices:self.type_name.set('Tất cả')
             cell=tk.Frame(grid,bg=WHITE);cell.grid(row=0,column=3,sticky='ew',padx=5,pady=4)
             text(cell,'Loại phòng',10,INK,WHITE,'bold').pack(anchor='w',pady=(0,5))
             rounded_field(cell, self.type_name, choices=choices).pack(fill='x')
         solid_button(grid,'Tìm phòng trống →',self.show_rooms).grid(row=0,column=4 if include_type else 3,sticky='s',padx=8,pady=4)
+        on_results = self._current_page == 'rooms'
+        pending = None
+        if not on_results:
+            count_label = text(card, '', 11, DEEP, WHITE, 'bold')
+            count_label.pack(anchor='w', padx=5, pady=(10, 0))
+
+        def refresh():
+            nonlocal pending
+            pending = None
+            if on_results:
+                self.show_rooms()
+                return
+            try:
+                type_id = type_ids.get(self.type_name.get()) if include_type else None
+                count = self.c.available_room_count(self.start.get(), self.end.get(), type_id)
+                count_label.configure(text=f'Còn {count} phòng trống trong khoảng ngày đã chọn.')
+            except ValueError as exc:
+                count_label.configure(text=str(exc))
+            except Exception:
+                count_label.configure(text='Không tải được số phòng trống. Vui lòng thử lại.')
+
+        def schedule(*_):
+            nonlocal pending
+            if pending is not None:
+                card.after_cancel(pending)
+            pending = card.after_idle(refresh)
+
+        variables = [self.start, self.end, self.type_name]
+        if on_results:
+            variables.append(self.guests)
+        traces = [(var, var.trace_add('write', schedule)) for var in variables]
+
+        def cleanup(_):
+            if pending is not None:
+                card.after_cancel(pending)
+            for var, trace in traces:
+                var.trace_remove('write', trace)
+
+        card.bind('<Destroy>', cleanup)
+        if not on_results:
+            schedule()
 
     def _home_types(self):
         self._banner('', 'Phòng nghỉ dành cho bạn', 'Chọn loại phòng để xem các phòng còn trống.')

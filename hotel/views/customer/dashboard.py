@@ -58,7 +58,8 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         self._fit_page = fit_page
         self.content.bind('<Configure>', fit_page)
         self.canvas.bind('<Configure>', fit_page)
-        self.canvas.bind_all('<MouseWheel>', self._wheel)
+        self._wheel_owner = self.winfo_toplevel()
+        self._wheel_binding = self._wheel_owner.bind('<MouseWheel>', self._wheel, add='+')
         self.chat_button = tk.Button(self, text='✦  Tư vấn 24/7', command=self.ask,
             bg=NAVY, fg=WHITE, font=(FONT, 10, 'bold'), relief='flat', bd=0,
             activebackground='#27547a', activeforeground=WHITE,
@@ -70,11 +71,12 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         if getattr(self,'_reset_job',None) is not None:
             self.after_cancel(self._reset_job)
             self._reset_job=None
-        self.canvas.unbind_all('<MouseWheel>')
+        self._wheel_owner.unbind('<MouseWheel>', self._wheel_binding)
         super().destroy()
 
     def _wheel(self, event):
-        if self.winfo_exists() and event.delta:
+        inside_page = str(event.widget).startswith(str(self.canvas) + '.') or event.widget is self.canvas
+        if inside_page and not isinstance(event.widget, ttk.Combobox) and event.delta:
             self.canvas.yview_scroll(int(-event.delta / 120), 'units')
 
     def _make_header(self):

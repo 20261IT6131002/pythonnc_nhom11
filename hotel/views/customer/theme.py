@@ -31,9 +31,10 @@ def solid_button(parent, title, command, *, light=False, width=None):
                      font=('Segoe UI Semibold', 10), padx=16, pady=8)
     return button
 
-def rounded_field(parent, variable, *, command=None, choices=None):
+def rounded_field(parent, variable, *, command=None, choices=None, visible_rows=None):
     """Keep a native keyboard-accessible control inside a rounded outline."""
     import tkinter as tk
+    from tkinter import ttk
     shell = tk.Canvas(parent, width=135, height=38, bg=parent.cget('bg'),
                       highlightthickness=0, bd=0)
     fill = '#f4f9fc'
@@ -41,7 +42,10 @@ def rounded_field(parent, variable, *, command=None, choices=None):
                                    fill=fill, outline=EDGE)
     options = dict(textvariable=variable, bg=fill, fg=INK, bd=0, relief='flat',
                    highlightthickness=0, font=(FONT, 10), takefocus=True)
-    if choices is not None:
+    if visible_rows is not None:
+        control = ttk.Combobox(shell, textvariable=variable, values=tuple(choices),
+                               height=visible_rows, state='readonly', font=(FONT, 10))
+    elif choices is not None:
         control = tk.Menubutton(shell, **options, anchor='w', cursor='hand2')
         menu = tk.Menu(control, tearoff=False)
         for value in choices:
@@ -52,7 +56,8 @@ def rounded_field(parent, variable, *, command=None, choices=None):
     else:
         control = tk.Entry(shell, **options)
     item = shell.create_window(12, 19, anchor='w', window=control)
-    if choices is not None or command:
+    custom_arrow = visible_rows is None and (choices is not None or command)
+    if custom_arrow:
         arrow = shell.create_text(0, 19, text='▾', fill=DEEP)
         def activate(_):
             if command:
@@ -64,8 +69,8 @@ def rounded_field(parent, variable, *, command=None, choices=None):
     def resize(event):
         w, h, r = event.width-1, event.height-1, 12
         shell.coords(outline, r,1,w-r,1,w,1,w,r,w,h-r,w,h,w-r,h,r,h,1,h,1,h-r,1,r,1,1)
-        shell.itemconfigure(item, width=max(1, w-40))
-        if choices is not None or command:
+        shell.itemconfigure(item, width=max(1, w-(24 if visible_rows else 40)))
+        if custom_arrow:
             shell.coords(arrow, w-14, h/2)
     shell.bind('<Configure>', resize)
     control.bind('<FocusIn>', lambda _: shell.itemconfigure(outline, outline=GOLD, width=2))
