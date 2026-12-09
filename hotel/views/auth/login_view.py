@@ -14,10 +14,10 @@ from hotel.views.customer.theme import (BACKGROUND, EDGE, FONT, GOLD, GOLD_LIGHT
 from hotel.views.components.widget_helpers import error, form_dialog
 
 
-DEEP_BLUE = '#07548b'
+DEEP_BLUE = '#064879'
 PANEL_BG = '#FFFFFF'
-FIELD_BG = BACKGROUND
-PALE_BLUE = '#e5f4ff'
+FIELD_BG = '#f2f5f8'
+PALE_BLUE = '#eaf5fc'
 
 
 class LoginView(tk.Frame):
@@ -27,6 +27,7 @@ class LoginView(tk.Frame):
         self.mode = 'login'
         self.fields = {}
         self.pending_registration = None  # Only in memory while verifying OTP.
+        self.pending_reset_email = None
 
         header = tk.Frame(self, bg=WHITE, height=78,
                           highlightbackground=EDGE, highlightthickness=1)
@@ -42,8 +43,8 @@ class LoginView(tk.Frame):
         # Tkinter's pack(expand=True) does not guarantee equal halves when
         # children request different widths. A uniform grid does (50/50).
         body.grid_rowconfigure(0, weight=1)
-        body.grid_columnconfigure(0, weight=1, uniform='auth_halves')
-        body.grid_columnconfigure(1, weight=1, uniform='auth_halves')
+        body.grid_columnconfigure(0, weight=2, uniform='auth_halves')
+        body.grid_columnconfigure(1, weight=3, uniform='auth_halves')
         self.left = tk.Frame(body, bg=DEEP_BLUE)
         self.left.grid(row=0, column=0, sticky='nsew')
         cover = tk.Canvas(self.left, bg=DEEP_BLUE, highlightthickness=0)
@@ -95,9 +96,9 @@ class LoginView(tk.Frame):
                         font=(FONT, size, weight), **options)
 
     def _heading(self, eyebrow, title, description):
+        self._label(self.panel, 'GRANDSTAY  /  TÀI KHOẢN', 9, '#087fc4', WHITE, 'bold').pack(anchor='w', pady=(0, 7))
         self._label(self.panel, title, 25, DEEP_BLUE, WHITE, 'bold').pack(anchor='w')
-        self._label(self.panel, description, 10, MUTED, WHITE,
-                    justify='left', wraplength=390).pack(anchor='w', pady=(8, 17))
+        self._label(self.panel, description, 10, MUTED, WHITE, justify='left', wraplength=390).pack(anchor='w', pady=(8, 17))
 
     def _field(self, key, caption, secret=False, initial=''):
         self._label(self.panel, caption, 10, '#40546A', WHITE, 'bold').pack(
@@ -111,12 +112,12 @@ class LoginView(tk.Frame):
 
     def _button(self, caption, callback, primary=True):
         button = tk.Button(self.panel, text=caption, command=callback,
-                           bg='#006eaf' if primary else PALE_BLUE,
+                           bg='#087fc4' if primary else PALE_BLUE,
                            fg=WHITE if primary else DEEP_BLUE,
                            activebackground='#285477' if primary else '#D4E7F6',
                            activeforeground=WHITE if primary else DEEP_BLUE,
                            relief='flat', bd=0, cursor='hand2',
-                           font=(FONT, 11, 'bold'), padx=16, pady=11)
+                           font=(FONT, 11, 'bold'), padx=16, pady=12)
         button.pack(fill='x', pady=(8, 0))
         return button
 
@@ -163,13 +164,12 @@ class LoginView(tk.Frame):
         self.form_canvas.yview_scroll(direction, 'units')
 
     def _bind_form_scroll(self, widget):
-        widget.bind('<MouseWheel>', self._on_wheel)
-        widget.bind('<Button-4>', self._on_wheel)
-        widget.bind('<Button-5>', self._on_wheel)
-        for child in widget.winfo_children():
-            self._bind_form_scroll(child)
+        from hotel.views.components.scrolling import attach
+        attach(self.form_canvas)
 
     def _switch(self, mode):
+        if mode not in ('forgot', 'forgot_otp'):
+            self.pending_reset_email = None
         if mode not in ('register', 'register_otp'):
             self.pending_registration = None
         self.mode = mode
@@ -179,7 +179,8 @@ class LoginView(tk.Frame):
         for child in self.panel.winfo_children():
             child.destroy()
         self.fields = {}
-        self._tabs()
+        if self.mode not in ('forgot', 'forgot_otp'):
+            self._tabs()
         if self.mode == 'login':
             self._heading('Đăng nhập an toàn', 'Chào mừng trở lại',
                           'Sử dụng email đã xác minh hoặc tên đăng nhập của bạn.')
@@ -216,16 +217,41 @@ class LoginView(tk.Frame):
             self._link('← Chỉnh sửa thông tin đăng ký', 'register')
             self._link('Đã có tài khoản? Đăng nhập', 'login')
             field.bind('<Return>', lambda _event: self._register())
-        else:
+        elif self.mode == 'forgot':
+            self._label(self.panel, 'BƯỚC 1 / 2  ·  KHÔI PHỤC TÀI KHOẢN', 9,
+                        DEEP_BLUE, WHITE, 'bold').pack(anchor='w', pady=(0, 10))
             self._heading('Khôi phục bảo mật', 'Quên mật khẩu?',
-                          'Nhập email đã xác minh. Mã OTP có hiệu lực trong 10 phút.')
-            field = self._field('email', 'Email đã đăng ký')
-            self._field('otp', 'Mã OTP 6 chữ số')
-            self._field('password', 'Mật khẩu mới', secret=True)
-            self._field('confirmation', 'Nhập lại mật khẩu mới', secret=True)
-            self._button('Gửi mã khôi phục', self._send_reset_otp, False)
-            self._button('Xác minh và đổi mật khẩu  →', self._reset_password)
+                          'Nhập email đã đăng ký và xác minh để nhận mã khôi phục.')
+            field = self._field('email', 'Email đã đăng ký',
+                                initial=self.pending_reset_email or '')
+            self._button('Tiếp tục · Gửi mã OTP  →', self._send_reset_otp)
             self._link('← Trở lại đăng nhập', 'login')
+            field.bind('<Return>', lambda _event: self._send_reset_otp())
+        elif self.mode == 'forgot_otp':
+            if not self.pending_reset_email:
+                self._switch('forgot')
+                return
+            self._label(self.panel, 'BƯỚC 2 / 2  ·  XÁC MINH & ĐỔI MẬT KHẨU', 9,
+                        DEEP_BLUE, WHITE, 'bold').pack(anchor='w', pady=(0, 10))
+            self._heading('Khôi phục bảo mật', 'Đặt lại mật khẩu',
+                          'Nếu email đã được xác minh, mã OTP sẽ được gửi đến hộp thư của bạn. Kiểm tra cả mục Spam.')
+            info = tk.Frame(self.panel, bg=PALE_BLUE, padx=12, pady=10)
+            info.pack(fill='x', pady=(0, 8))
+            self._label(info, 'Email khôi phục', 9, MUTED, PALE_BLUE).pack(anchor='w')
+            self._label(info, self.pending_reset_email, 11, DEEP_BLUE, PALE_BLUE,
+                        'bold', wraplength=350, justify='left').pack(anchor='w')
+            field = self._field('otp', 'Mã OTP 6 chữ số (hiệu lực 10 phút)')
+            self._field('password', 'Mật khẩu mới (ít nhất 8 ký tự)', secret=True)
+            self._field('confirmation', 'Nhập lại mật khẩu mới', secret=True)
+            self._button('Xác minh và đổi mật khẩu  →', self._reset_password)
+            self._button('Gửi lại mã OTP', self._resend_reset_otp, False)
+            self._label(self.panel, 'Có thể gửi lại mã sau 60 giây.', 9, MUTED,
+                        WHITE).pack(anchor='w', pady=(6, 0))
+            self._link('← Thay đổi email', 'forgot')
+            self._link('Trở lại đăng nhập', 'login')
+            self.fields['confirmation'].bind('<Return>', lambda _event: self._reset_password())
+        else:
+            raise ValueError('Chế độ đăng nhập không hợp lệ.')
         self._bind_form_scroll(self.panel)
         self.form_canvas.yview_moveto(0)
         self.panel.update_idletasks()
@@ -311,15 +337,34 @@ class LoginView(tk.Frame):
             error(self, exc)
 
     def _send_reset_otp(self):
+        if self.mode != 'forgot':
+            return
         try:
-            message = self.c.request_password_reset(self._value('email'))
+            email = self._value('email').lower()
+            # Backend validates email, rate-limits and raises on SMTP failure.
+            # Keep the same response for existing and nonexistent accounts.
+            self.c.request_password_reset(email)
+            self.pending_reset_email = email
+            self._switch('forgot_otp')
+        except Exception as exc:
+            error(self, exc)
+
+    def _resend_reset_otp(self):
+        if self.mode != 'forgot_otp' or not self.pending_reset_email:
+            return
+        try:
+            message = self.c.request_password_reset(self.pending_reset_email)
+            self.fields['otp'].delete(0, 'end')
+            self.fields['otp'].focus_set()
             messagebox.showinfo('GrandStay', message, parent=self.winfo_toplevel())
         except Exception as exc:
             error(self, exc)
 
     def _reset_password(self):
+        if self.mode != 'forgot_otp' or not self.pending_reset_email:
+            return
         try:
-            self.c.reset_password_with_otp(self._value('email'), self._value('otp'),
+            self.c.reset_password_with_otp(self.pending_reset_email, self._value('otp'),
                                            self._value('password'),
                                            self._value('confirmation'))
             messagebox.showinfo('GrandStay', 'Đã đổi mật khẩu. Hãy đăng nhập lại.',

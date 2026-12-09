@@ -100,6 +100,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         text(header, caption, 10, INK, WHITE, 'bold').pack(side='right', padx=12)
 
     def _page_heading(self, title, description, *, dashboard=False):
+        dashboard = False  # Compact operations workspace
         if dashboard:
             from hotel.views.customer.home import photo_background
             banner = tk.Frame(self.body, bg=DEEP, height=99)
@@ -233,6 +234,9 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
 
 
     def _table_tab(self, tab):
+        if tab == "rooms" and self.admin:
+            from hotel.views.admin.modern_workspace import room_inventory
+            return room_inventory(self)
         loaders = {'customers': lambda: self.c.search_customers(getattr(self, 'customer_query', '')),
                    'staying': self.c.staying_customers,
                    'service_orders': lambda: self.c.service_orders(**getattr(self, 'service_order_filters', {})),

@@ -38,15 +38,8 @@ def detail_content(parent, data, row=None):
     tk.Label(top,text=data['code'],bg=white,fg=navy,font=(font,17,'bold')).pack(side='left')
     status=data['status']; bg,fg=(STAFF_STATUS if staff else STATUS).get(status,('#edf0f3',muted))
     tk.Label(top,text=pretty(status),bg=bg,fg=fg,font=(font,10,'bold'),padx=10,pady=5).pack(side='right')
-    if status in ('pending','confirmed','checked_in','checked_out'):
-        progress=tk.Frame(box,bg=white);progress.pack(fill='x',pady=(12,8))
-        steps=['pending','confirmed','checked_in','checked_out']; current=steps.index(status)
-        done_bg, done_fg = (ops.GOLD_LIGHT, ops.NAVY) if staff else ('#e7f1ec', '#246443')
-        for i,label in enumerate(('Đặt phòng','Xác nhận','Lưu trú','Hoàn tất')):
-            tk.Label(progress,text=('✓ ' if i<current else '● ' if i==current else '○ ')+label,
-                     bg=done_bg if i<=current else background,fg=done_fg if i<=current else muted,
-                     font=(font,9,'bold'),pady=7).grid(row=0,column=i,sticky='ew',padx=2)
-            progress.columnconfigure(i,weight=1,uniform='steps')
+    from hotel.views.grandstay_ui import timeline
+    timeline(box, status)
     grid=tk.Frame(box,bg=white);grid.pack(fill='x',pady=8)
     items=[('Khách hàng',data['customer']),('Phòng',data['room']),('Ngày nhận',display_date(data['checkin'])),('Ngày trả',display_date(data['checkout']))]
     if row.get('phone'): items.append(('Điện thoại',row['phone']))

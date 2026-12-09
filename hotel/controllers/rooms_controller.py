@@ -1,4 +1,6 @@
 from __future__ import annotations
+from hotel.controllers.room_presentation import display_album, enrich_room
+from hotel.controllers.room_presentation import room_presentation, save_room_presentation, enrich_room, album_from, RoomPresentation
 from datetime import date, timedelta
 from hotel.models.common import hotel_today
 from pathlib import Path
@@ -12,6 +14,9 @@ from hotel.models.rooms import Amenity, RoomImage, RoomRate
 
 
 class RoomsControllerMixin:
+    room_presentation = room_presentation
+    save_room_presentation = save_room_presentation
+
     def save_amenity(self, name, description='', amenity_id=None):
         with self._session() as db:
             actor = self._require_staff(db, admin=True)
@@ -55,11 +60,10 @@ class RoomsControllerMixin:
 
     def public_room_album(self, room_id):
         with self._session() as db:
-            rows = db.execute(select(RoomImage.image_url, RoomImage.caption)
-                .join(Room, Room.room_type_id == RoomImage.room_type_id)
-                .where(Room.id == int(room_id), Room.active.is_(True))
-                .order_by(RoomImage.sort_order, RoomImage.id))
-            return [(path, caption) for path, caption in rows]
+            room = db.get(Room, int(room_id))
+            if room is None or not room.active:
+                return []
+            return display_album(db, room.id, room.room_type_id)
 
     def room_images(self, room_type_id):
         with self._session() as db:
@@ -142,14 +146,14 @@ class RoomsControllerMixin:
                     continue
                 if maximum is not None and average_price > maximum:
                     continue
-                result.append({'id': x.id, 'number': x.number, 'type': x.room_type.name,
+                result.append(enrich_room(db, x.id, {'id': x.id, 'number': x.number, 'type': x.room_type.name,
                      'floor': x.floor, 'description': x.room_type.description,
                      'capacity': x.room_type.capacity,
                      'area_sqm': str(x.room_type.area_sqm or 0),
                      'amenities': [amenity.name for amenity in x.room_type.amenities],
                      'image_path': image,
                      'nightly_price': average_price,
-                     'price': vnd(average_price)})
+                     'price': vnd(average_price)}))
             return result
 
     def room_map(self, on_date=None):
@@ -174,13 +178,13 @@ class RoomsControllerMixin:
                 image = db.scalar(select(RoomImage.image_url).where(
                     RoomImage.room_type_id == room.room_type_id).order_by(
                         RoomImage.sort_order, RoomImage.id).limit(1))
-                result.append({'id': room.id, 'number': room.number,
+                result.append(enrich_room(db, room.id, {'id': room.id, 'number': room.number,
                     'type': room.room_type.name, 'floor': room.floor,
                     'capacity': room.room_type.capacity,
                     'area_sqm': str(room.room_type.area_sqm or 0),
                     'image_path': image, 'status': status,
                     'booking_code': booking.code if booking else '',
-                    'customer': booking.customer.full_name if booking else ''})
+                    'customer': booking.customer.full_name if booking else ''}))
             return result
 
     def quote_rooms(self, room_ids, checkin, checkout, guests):
@@ -204,3 +208,28 @@ class RoomsControllerMixin:
                 rows.append({'day':str(day),'amount':sum((business.nightly_rate(db,room.room_type,day) for room in rooms),Decimal('0'))})
             total=sum((row['amount'] for row in rows),Decimal('0'))
             return {'nights':rows,'total':total,'average':business.money(total/len(rows))}
+
+    def public_room_catalog(self, checkin, checkout, room_type_id=None):
+        """List active rooms, flag conflicts for the entire requested stay."""
+        from hotel.controllers.room_presentation import enrich_room
+        start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)
+        if end <= start:
+            raise ValueError('Ngày trả phòng phải sau ngày nhận phòng.')
+        with self._session() as db:
+            free_ids = {r.id for r in business.find_rooms(db, start, end, guests=1,
+                                                         room_type_id=room_type_id)}
+            all_rooms = business.find_rooms(db, guests=1, room_type_id=room_type_id)
+            results = []
+            for room in all_rooms:
+                rt = room.room_type
+                average = business.booking_total_price(db, rt, start, end) / (end-start).days
+                results.append(enrich_room(db, room.id, {
+                    'id': room.id, 'number': room.number, 'type': rt.name,
+                    'floor': room.floor, 'description': rt.description,
+                    'capacity': rt.capacity, 'area_sqm': str(rt.area_sqm or 0),
+                    'amenities': [a.name for a in rt.amenities], 'image_path': None,
+                    'nightly_price': average, 'price': vnd(average),
+                    'bookable': room.id in free_ids,
+                }))
+            return results
+

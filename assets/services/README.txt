@@ -1,0 +1,1 @@
+Ảnh dịch vụ: đặt ảnh thật trong assets/services. Tên file là tên nhóm dịch vụ bỏ dấu, chữ thường, thay khoảng trắng bằng dấu gạch ngang. Ví dụ nhóm Ăn uống -> an-uong.jpg; Giặt là -> giat-la.jpg; Spa -> spa.jpg. Đuôi .jpg, .jpeg, .png, .webp. Ảnh hiện trên card đúng nhóm trong MySQL. Chỉ dùng ảnh có quyền sử dụng. Nếu chưa có ảnh, giao diện ghi "Chưa có ảnh". 

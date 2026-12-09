@@ -114,13 +114,18 @@ class BillingControllerMixin:
             was_verified = row.status in ('verified', 'late_received', 'late_refunded')
             actor = self.user['id'] if self.user else None
             result = booking_payment.confirm_vnpay(db, b, row, params, actor)
-            if not was_verified and result.get('state') == 'verified' and result.get('deposit_id') and send_email:
+            if not was_verified and result.get('state') == 'verified' and send_email:
                 try:
-                    deposit = db.get(BookingDeposit, result['deposit_id'])
-                    finance_mailer.send_deposit_confirmation(
-                        b, deposit, pdf_service.deposit_receipt_pdf(deposit, b),
-                        delivery=self._email_delivery(db),
-                    )
+                    from hotel.models.entities import User
+                    from hotel.services.business import assigned_room_numbers
+                    account = db.get(User, b.customer.user_id) if b.customer.user_id else None
+                    if account and account.active and account.email_verified_at and account.email and account.role == 'customer':
+                        body = (f'Đơn {b.code} đã được xác nhận thanh toán VNPay.\n'
+                                f'Phòng: {assigned_room_numbers(b)}\n'
+                                f'Lưu trú: {b.checkin_date:%d/%m/%Y} – {b.checkout_date:%d/%m/%Y}\n'
+                                f'Số tiền: {result["amount"]} VND.\n'
+                                'Vui lòng xem lịch sử đặt phòng trong GrandStay.')
+                        self._email_delivery(db)(account.email, f'[GrandStay] Xác nhận đặt phòng thành công · {b.code}', body)
                 except Exception as exc:
                     self._mail_failed(db, actor, b.code, exc)
             return result

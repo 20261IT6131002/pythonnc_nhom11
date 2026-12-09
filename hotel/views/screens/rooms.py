@@ -49,18 +49,8 @@ class RoomsScreenMixin:
             self._done()
 
     def _edit_room(self, edit):
-        row = self._chosen() if edit else {}
-        choices = self._type_options()
-        default = next((v for v in choices if v.startswith(str(row.get('type_id')) + ' - ')),
-                       choices[0] if choices else '')
-        fields = [] if edit else [('number', 'Số phòng', '')]
-        fields += [('type_id', 'Loại phòng', default, choices),
-                   ('floor', 'Tầng', row.get('floor', 1))]
-        values = form_dialog(self, 'Sửa phòng' if edit else 'Thêm phòng', fields)
-        if values is not None:
-            values['type_id'] = choice_id(values['type_id'])
-            self.c.save_room(values, row.get('id'))
-            self._done()
+        from hotel.views.admin.modern_workspace import room_editor
+        return room_editor(self, edit)
 
     def _manage_room_images(self):
         selected = self._chosen()

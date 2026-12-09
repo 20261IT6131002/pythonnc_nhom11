@@ -5,27 +5,8 @@ from hotel.views.customer.theme import EDGE, GOLD, MUTED, NAVY, WHITE, text
 
 class CustomerServicesMixin:
     def show_services(self):
-        self._remember_page('services')
-        self._clear()
-        self._banner('DỊCH VỤ TIỆN ÍCH', 'Chăm sóc bạn trong từng chi tiết',
-                     'Ẩm thực, giặt là và các tiện ích dành cho kỳ nghỉ GrandStay.')
-        self._service_features()
-        section = self._section()
-        text(section, 'Dịch vụ đang cung cấp', 19, NAVY, WHITE,
-             'bold').pack(anchor='w', pady=(0, 20))
-        text(section, 'Vui lòng liên hệ lễ tân để đặt dịch vụ trong kỳ lưu trú.',
-             11, MUTED, WHITE).pack(anchor='w', pady=(0, 10))
-        for service in self.c.service_catalog(public=True):
-            line = tk.Frame(section, bg=WHITE, highlightbackground=EDGE,
-                            highlightthickness=1, padx=18, pady=15)
-            line.pack(fill='x', pady=5)
-            text(line, service['name'], 12, NAVY, WHITE, 'bold').pack(side='left')
-            text(line, f"{service['price']}đ/{service['unit']}", 12, GOLD, WHITE, 'bold').pack(side='right')
-            if service['requires_schedule']:
-                text(line, f"Lịch hẹn {service['duration_minutes']} phút · {service['slot_capacity']} suất",
-                     10, MUTED, WHITE).pack(side='left', padx=16)
-        self._public_promotions()
-        self._footer()
+        from hotel.views.customer.travel_ui import services
+        return services(self)
 
     def _public_promotions(self):
         section = self._section()

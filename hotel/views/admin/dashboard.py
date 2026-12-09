@@ -70,7 +70,7 @@ class AdminReportsMixin:
                 ('Thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
                 ('Tiền đặt cọc nhận vào', rep['deposits_total'], f"{rep['deposits_count']} GD cọc"),
                 ('Tiền đã hoàn lại', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
-                ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng thu trừ hoàn tiền'),
+                ('THỰC THU THUẦN', rep['net_revenue'], 'Thu trừ hoàn tiền (không phải doanh thu kế toán)'),
                 ('Công nợ còn thiếu', rep['total_due'], f"{rep['invoices_count']} HĐ trong kỳ"),
             ]
 
@@ -175,7 +175,7 @@ class AdminReportsMixin:
         for child in parent.winfo_children():child.destroy()
         data=rep['chart_data'];period=f'{start:%d/%m/%Y} – {end:%d/%m/%Y}'
         options=['Dòng tiền trong kỳ','Xu hướng thực thu','Theo phương thức thanh toán']
-        selected=tk.StringVar(value=options[0]);bar=ttk.Frame(parent);bar.pack(fill='x')
+        selected=tk.StringVar(value=options[1]);bar=ttk.Frame(parent);bar.pack(fill='x')
         ttk.Combobox(bar,textvariable=selected,values=options,state='readonly',width=32).pack(side='left')
         ttk.Label(bar,text=period).pack(side='right')
         holder=ttk.Frame(parent);holder.pack(fill='both',expand=True,pady=6)

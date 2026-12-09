@@ -5,10 +5,10 @@ from tkinter import ttk, filedialog
 import webbrowser
 from hotel.views.components.widget_helpers import error
 
-NAVY = '#18354e'
+NAVY = '#064879'
 WHITE = '#ffffff'
 MUTED = '#526b80'
-GREEN = '#147b55'
+GREEN = '#087b52'
 WARN = '#b45532'
 
 
@@ -20,12 +20,13 @@ def show_booking_payment(parent, controller, code, on_verified=None):
     dlg.title('GrandStay · Thanh toán đặt phòng VNPay')
     dlg.transient(parent.winfo_toplevel())
     dlg.configure(bg=WHITE)
-    dlg.geometry('570x640')
-    dlg.minsize(510, 580)
+    from hotel.views.components.widget_helpers import center_dialog
+    center_dialog(dlg, 630, 690)
+    dlg.minsize(510, 520)
 
     header = tk.Frame(dlg, bg=NAVY, padx=22, pady=16)
     header.pack(fill='x')
-    tk.Label(header, text='THANH TOÁN ĐẶT PHÒNG · VNPAY', bg=NAVY, fg=WHITE, font=('Segoe UI', 15, 'bold')).pack(anchor='w')
+    tk.Label(header, text='Thanh toán an toàn qua VNPay', bg=NAVY, fg=WHITE, font=('Segoe UI', 15, 'bold')).pack(anchor='w')
     tk.Label(header, text='GrandStay · Thanh toán trực tuyến qua cổng VNPay (tự động xác nhận)',
              bg=NAVY, fg='#d7e3ee', font=('Segoe UI', 10)).pack(anchor='w')
 
@@ -112,7 +113,7 @@ def show_booking_payment(parent, controller, code, on_verified=None):
     actions = tk.Frame(body, bg=WHITE)
     actions.pack(fill='x', pady=8)
     btn = tk.Button(actions, text='Thanh toán qua VNPay →', command=pay_vnpay,
-                    bg=NAVY, fg=WHITE, bd=0, padx=16, pady=9, font=('Segoe UI', 10, 'bold'), cursor='hand2')
+                    bg='#ef531b', fg=WHITE, bd=0, padx=16, pady=12, font=('Segoe UI', 10, 'bold'), cursor='hand2')
     btn.pack(side='left')
 
     def copy_code():
@@ -155,6 +156,8 @@ def show_booking_payment(parent, controller, code, on_verified=None):
         }
         status.config(text=labels.get(st, st), fg=GREEN if st == 'verified' else (WARN if st in ('rejected', 'expired', 'late_received') else NAVY))
 
+        from hotel.views.grandstay_ui import payment_banner
+        payment_banner(status, st, code)
         can_pay = st in ('awaiting', 'rejected') and vnp_ready
         if not vnp_ready and st in ('awaiting', 'rejected'):
             info_text.config(text='Cổng VNPay chưa được cấu hình (thiếu VNPAY_TMN_CODE / VNPAY_HASH_SECRET trong .env).', fg=WARN)

@@ -17,8 +17,21 @@ from hotel.services.service_orders import locked_booking
 
 class CustomersControllerMixin:
     def customer_history(self):
+        from hotel.models.entities import BookingPaymentRequest
+        from hotel.services import booking_payment, business
+        from hotel.services.grandstay_presentation import payment_label
+        from decimal import Decimal
         with self._session() as db:
-            return customer_accounts.history(db, self._require_user(db))
+            rows = customer_accounts.history(db, self._require_user(db))
+            for row in rows:
+                b = db.get(Booking, row['id'])
+                request = db.get(BookingPaymentRequest, b.id)
+                state = booking_payment.state(b, request) if request else None
+                balance = business.room_balance(db,b)['due'] if request and state == 'verified' else None
+                deposit = sum((d.amount for d in b.deposits if d.status in ('paid','applied')), Decimal('0'))
+                row['online_payment_state'] = state
+                row['payment_label'] = payment_label(state, balance, b.invoice is not None, business.invoice_due(b.invoice) if b.invoice else None, deposit, row['status'])
+            return rows
 
     def request_customer_link(self, booking_code, phone):
         with self._session() as db:

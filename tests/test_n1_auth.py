@@ -535,3 +535,29 @@ def test_five_bad_passwords_temporarily_block_login(accounts):
         frontdesk.login_blocked_until = utc_now() - timedelta(seconds=1)
         db.commit()
     assert c.login('frontdesk', 'Reception123')['role'] == 'receptionist'
+
+
+def test_reset_otp_smtp_failure_does_not_store_code(accounts, outbox, monkeypatch):
+    c, factory = accounts
+    email = 'recovery@gmail.com'
+    c.request_registration_otp(email)
+    c.register_customer('recovery_user', 'Khách', email,
+                        'OriginalPass123', 'OriginalPass123', otp_from(outbox), '0912345684')
+    def fail(*args):
+        raise RuntimeError('SMTP failed')
+    with monkeypatch.context() as m:
+        m.setattr('hotel.services.mailer.send_email', fail)
+        with pytest.raises(RuntimeError, match='SMTP'):
+            c.request_password_reset(email)
+    with factory() as db:
+        assert db.scalar(select(EmailOtp).where(EmailOtp.email == email,
+                                               EmailOtp.purpose == 'reset')) is None
+    c.request_password_reset(email)
+    assert outbox[-1][0] == email
+    code = otp_from(outbox)
+    with factory() as db:
+        token = db.scalar(select(EmailOtp).where(EmailOtp.email == email,
+                                                EmailOtp.purpose == 'reset'))
+        assert token is not None and token.code_digest != code
+    c.reset_password_with_otp(email, code, 'ChangedPass123', 'ChangedPass123')
+    assert c.login(email, 'ChangedPass123')['role'] == 'customer'

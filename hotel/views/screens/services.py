@@ -22,6 +22,10 @@ class ServicesScreenMixin:
         panel = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE,
                          highlightthickness=1, padx=16, pady=16)
         panel.pack(fill='both', expand=True)
+        from hotel.views.grandstay_ui import label, TEAL, MUTED as UI_MUTED
+        header = tk.Frame(panel, bg=WHITE); header.pack(fill='x', pady=(0, 12))
+        label(header, 'Danh mục dịch vụ', 17, TEAL, bold=True).pack(side='left')
+        label(header, f'{len(categories)} nhóm · {len(items)} dịch vụ', 10, UI_MUTED).pack(side='right')
         if category:
             self._service_items_table(panel, category, items)
         else:

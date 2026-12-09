@@ -45,37 +45,12 @@ def photo_background(parent):
 
 class CustomerHomeMixin:
     def show_home(self):
-        self._remember_page('home')
-        self._clear()
-        self._banner('', 'Đặt phòng khách sạn GrandStay', '')
-        hero = tk.Frame(self.content, bg=BACKGROUND, padx=32, pady=14)
-        hero.pack(fill='x', padx=28, pady=8)
-        self._search_form(hero)
-        self._home_types()
-        self._footer()
+        from hotel.views.customer.travel_ui import home
+        return home(self)
 
     def _search_form(self, parent, include_type=True):
-        card = tk.Frame(parent, bg=WHITE, highlightbackground=EDGE,
-                        highlightthickness=1, padx=16, pady=14)
-        card.pack(fill='x')
-        refresh_booking_dates(self.start, self.end)
-        title = tk.Frame(card,bg=WHITE);title.pack(fill='x',pady=(0,10))
-        text(title,'Tìm phòng cho kỳ nghỉ của bạn',13,NAVY,WHITE,'bold').pack(side='left')
-        text(title,'Chọn ngày và số khách',9,MUTED,WHITE).pack(side='right')
-        grid=tk.Frame(card,bg=WHITE);grid.pack(fill='x')
-        for i,(label,variable) in enumerate([('Ngày nhận phòng',self.start),('Ngày trả phòng',self.end),('Số khách',self.guests)]):
-            cell=tk.Frame(grid,bg=WHITE);cell.grid(row=0,column=i,sticky='ew',padx=5,pady=4)
-            grid.columnconfigure(i,weight=2 if i<2 else 1)
-            text(cell,label,10,INK,WHITE,'bold').pack(anchor='w',pady=(0,5))
-            if i<2: booking_date_entry(cell,variable,self.start,self.end,12, field=rounded_field).pack(fill='x')
-            else: rounded_field(cell, variable, choices=range(1, 31)).pack(fill='x')
-        if include_type:
-            choices=['Tất cả']+[t['name'] for t in self.c.public_types()]
-            if self.type_name.get() not in choices:self.type_name.set('Tất cả')
-            cell=tk.Frame(grid,bg=WHITE);cell.grid(row=0,column=3,sticky='ew',padx=5,pady=4)
-            text(cell,'Loại phòng',10,INK,WHITE,'bold').pack(anchor='w',pady=(0,5))
-            rounded_field(cell, self.type_name, choices=choices).pack(fill='x')
-        solid_button(grid,'Tìm phòng trống →',self.show_rooms).grid(row=0,column=4 if include_type else 3,sticky='s',padx=8,pady=4)
+        from hotel.views.customer.travel_ui import search
+        return search(self, parent, include_type)
 
     def _home_types(self):
         self._banner('', 'Phòng nghỉ dành cho bạn', 'Chọn loại phòng để xem các phòng còn trống.')
@@ -108,35 +83,12 @@ class CustomerHomeMixin:
         self._highlight_room_card(card)
 
     def _service_features(self):
-        section = self._section(bg=BACKGROUND)
-        text(section, 'DỊCH VỤ TIỆN ÍCH', 9, '#a68255', BACKGROUND,
-             'bold').pack(anchor='w')
-        text(section, 'Chăm sóc bạn trong từng chi tiết', 23, NAVY,
-             BACKGROUND, 'bold').pack(anchor='w', pady=(8, 22))
-        row = tk.Frame(section, bg=BACKGROUND)
-        row.pack(fill='x')
-        blocks = [('✦', 'Không gian tiện nghi',
-                   'Hệ thống phòng với nhiều lựa chọn phù hợp nhu cầu lưu trú.'),
-                  ('☕', 'Ẩm thực & dịch vụ',
-                   'Thêm các tiện ích ngay trong quá trình lưu trú.'),
-                  ('◈', 'Đặt phòng dễ dàng',
-                   'Chủ động chọn ngày, tìm phòng trống và tra cứu mã đặt phòng.')]
-        for symbol, title, message in blocks:
-            card = tk.Frame(row, bg=WHITE, padx=23, pady=22)
-            card.pack(side='left', expand=True, fill='both', padx=8)
-            text(card, symbol, 24, GOLD, WHITE).pack(anchor='w')
-            text(card, title, 13, NAVY, WHITE, 'bold').pack(anchor='w', pady=(5, 5))
-            text(card, message, 9, MUTED, WHITE, wraplength=260,
-                 justify='left').pack(anchor='w')
+        from hotel.views.customer.travel_ui import features
+        return features(self)
 
     def _footer(self):
-        footer = tk.Frame(self.content, bg='#0f273a', padx=42, pady=26)
-        footer.pack(fill='x')
-        text(footer, 'GrandStay', 19, WHITE, '#0f273a', 'bold').pack(anchor='w')
-        text(footer, 'Nâng niu từng khoảnh khắc nghỉ dưỡng của bạn.',
-             10, '#a9c0d0', '#0f273a').pack(anchor='w', pady=(4, 0))
-        text(footer, '© GrandStay · Dự án học tập Nhóm 11',
-             8, '#a9c0d0', '#0f273a').pack(anchor='e')
+        from hotel.views.customer.travel_ui import footer
+        return footer(self)
 
     def _banner(self, eyebrow, title, description):
         layer = self.backdrop

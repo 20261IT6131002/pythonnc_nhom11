@@ -17,9 +17,9 @@ class GrandStayApp(tk.Tk):
     def __init__(self, controller):
         super().__init__()
         self.controller = controller
-        self.title('GrandStay Hotel | Nhóm 11 · Tkinter MVC + MySQL')
-        self.geometry('1380x860')
-        self.minsize(1080, 690)
+        self.title('GrandStay Hotel & Resort')
+        self.geometry(f'{min(1380,self.winfo_screenwidth()-40)}x{min(860,self.winfo_screenheight()-100)}')
+        self.minsize(min(1080,self.winfo_screenwidth()-40), min(650,self.winfo_screenheight()-100))
         self.configure(bg=BACKGROUND)
         style = ttk.Style(self)
         if 'clam' in style.theme_names():
@@ -61,16 +61,20 @@ class GrandStayApp(tk.Tk):
         view_type(self.host, self.controller, self, **kwargs).pack(fill='both', expand=True)
 
     def show_login(self):
+        from hotel.views.customer.navigation import capture_login
+        capture_login(self)
         self.controller.logout()
         self._replace(LoginView)
 
     def back_from_login(self):
-        return_to_rooms = self.pending_booking_room is not None
+        from hotel.views.customer.navigation import resume_login
+        pending = self.pending_booking_room
         self.show_guest()
-        if return_to_rooms:
-            self.host.winfo_children()[0].show_rooms()
+        resume_login(self, self.host.winfo_children()[0], authenticated=False, pending=pending)
 
     def show_staff(self):
+        self._travel_login_state = None
+        self._travel_login_target = None
         self.pending_booking_room = None
         user = self.controller.get_current_user()
         if user['role'] not in ('admin', 'receptionist'):
@@ -85,12 +89,12 @@ class GrandStayApp(tk.Tk):
         pending_room = self.pending_booking_room
         self.pending_booking_room = None
         from hotel.views.guest import GuestView
+        from hotel.views.customer.navigation import resume_login
         self._replace(GuestView)
-        if pending_room is not None:
-            self.host.winfo_children()[0].book_room(pending_room)
-        elif getattr(self.controller, "_chat_booking_handoff", None):
-            view = self.host.winfo_children()[0]
-            view.after(100, view.ask)
+        view = self.host.winfo_children()[0]
+        if not resume_login(self, view, authenticated=True, pending=pending_room):
+            if getattr(self.controller, '_chat_booking_handoff', None):
+                view.after(100, view.ask)
 
     def show_guest(self):
         self.pending_booking_room = None
