@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hotel.views.auth.login_view import LoginView
 
+import customtkinter as ctk
 import tkinter as tk
 from tkinter import ttk
 
@@ -13,14 +14,15 @@ from hotel.views.components.widget_helpers import form_dialog, success
 from tkinter import messagebox
 
 
-class GrandStayApp(tk.Tk):
+class GrandStayApp(ctk.CTk):
     def __init__(self, controller):
+        ctk.set_appearance_mode('light')
         super().__init__()
         self.controller = controller
         self.title('GrandStay Hotel & Resort')
         self.geometry(f'{min(1380,self.winfo_screenwidth()-40)}x{min(860,self.winfo_screenheight()-100)}')
         self.minsize(min(1080,self.winfo_screenwidth()-40), min(650,self.winfo_screenheight()-100))
-        self.configure(bg=BACKGROUND)
+        self.configure(fg_color=BACKGROUND)
         style = ttk.Style(self)
         if 'clam' in style.theme_names():
             style.theme_use('clam')

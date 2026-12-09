@@ -9,6 +9,7 @@ from hotel.views.customer.chat import CustomerChatMixin
 from hotel.views.customer.profile import CustomerProfileMixin
 
 
+import customtkinter as ctk
 import tkinter as tk
 from datetime import date, timedelta
 from hotel.models.common import hotel_today
@@ -20,9 +21,9 @@ from hotel.views.customer.theme import (BACKGROUND, DEEP, EDGE, FONT, GOLD, GOLD
 from hotel.views.components.widget_helpers import error, form_dialog, success
 
 
-class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, CustomerServicesMixin, CustomerChatMixin, CustomerProfileMixin, tk.Frame):
+class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, CustomerServicesMixin, CustomerChatMixin, CustomerProfileMixin, ctk.CTkFrame):
     def __init__(self, parent, controller, app):
-        super().__init__(parent, bg=WHITE)
+        super().__init__(parent, fg_color=WHITE, corner_radius=0)
         self.c, self.app = controller, app
         self.start = tk.StringVar(value=str(hotel_today() + timedelta(days=1)))
         self.end = tk.StringVar(value=str(hotel_today() + timedelta(days=3)))
@@ -57,7 +58,7 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
             bg=NAVY, fg=WHITE, font=(FONT, 10, 'bold'), relief='flat', bd=0,
             activebackground='#27547a', activeforeground=WHITE,
             cursor='hand2', padx=18, pady=12)
-        self.chat_button.configure(text='Hỗ trợ & tư vấn', bg='#087fc4')
+        self.chat_button.configure(text='Hỗ trợ & tư vấn', bg='#842237')
         self.chat_button.place(relx=1, rely=1, x=-23, y=-12, anchor='se')
         self.show_home()
         from hotel.views.components.scrolling import attach

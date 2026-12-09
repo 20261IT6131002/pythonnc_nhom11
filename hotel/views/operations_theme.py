@@ -11,12 +11,12 @@ from hotel.views.customer.theme import (
 )
 
 
-ACCENT = '#006eaf'
+ACCENT = '#852338'
 ACCENT_HOVER = DEEP
-SIDEBAR = '#f4f9fd'
-SIDEBAR_HOVER = '#d9edf9'
-SIDEBAR_TEXT = '#3d5d74'
-PANEL_TINT = '#f4f9fc'
+SIDEBAR = '#591521'
+SIDEBAR_HOVER = '#eedad2'
+SIDEBAR_TEXT = '#f8e7dc'
+PANEL_TINT = '#fcf6f3'
 DANGER = '#9b3548'
 DANGER_TINT = '#fbeaf0'
 SUCCESS = '#216449'

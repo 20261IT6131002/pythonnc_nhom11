@@ -93,7 +93,7 @@ def bookings(view):
         view.rows=[dict(r, channel='Online' if r['id'] in online_ids else 'Tại quầy / đơn cũ') for r in rows if match(r)]
         for w in table.winfo_children():w.destroy()
         view.tree=add_tree(table,COLS+[('channel','Nguồn đơn',125)],view.rows,height=10)
-        view.tree.bind('<Double-1>', click_booking)
+        view.tree.bind('<ButtonRelease-1>', click_booking)
         view.tree.bind('<Return>', lambda _: view._safe(open_actions))
         note.configure(text=f'{len(view.rows)} đơn • Tìm theo mã, tên, số điện thoại hoặc phòng')
         iid=getattr(view,'_desk_selected','');

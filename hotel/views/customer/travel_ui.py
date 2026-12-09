@@ -3,6 +3,7 @@ All booking, pricing, payment and account actions use existing controllers.
 """
 from pathlib import Path
 from datetime import date
+import customtkinter as ctk
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageOps, ImageTk
@@ -10,13 +11,13 @@ from hotel.views.components.widget_helpers import booking_date_entry, refresh_bo
 from hotel.views.customer import navigation as nav
 
 ROOT=Path(__file__).resolve().parents[3]
-BG='#f5f7fa'; WHITE='#ffffff'; INK='#172b3d'; MUTED='#637488'; EDGE='#e1e7ee'; BLUE='#0079c2'; DARK='#064879'; ORANGE='#ed4e16'; GREEN='#087b52'; RED='#d83932'; FONT='Segoe UI'
+BG='#fbf7f4'; WHITE='#ffffff'; INK='#38272a'; MUTED='#705e61'; EDGE='#e7dcd8'; BLUE='#841e32'; DARK='#54131f'; ORANGE='#962e3d'; GREEN='#087b52'; RED='#d83932'; FONT='Segoe UI'
 
 def label(p,s='',size=11,color=INK,bg=WHITE,bold=False,**kw):
     return tk.Label(p,text=str(s),fg=color,bg=bg,font=(FONT,size,'bold' if bold else 'normal'),**kw)
 def btn(p,s,fn,kind='primary',**kw):
-    b,f={'primary':(BLUE,WHITE),'book':(ORANGE,WHITE),'light':('#e8f4fc',DARK),'plain':(WHITE,BLUE),'dark':(DARK,WHITE)}[kind]
-    return tk.Button(p,text=s,command=fn,bg=b,fg=f,activebackground=b,activeforeground=f,disabledforeground='#a9b6c1',font=(FONT,11,'bold'),relief='flat',bd=0,highlightthickness=0,padx=14,pady=10,cursor='hand2',**kw)
+    b,f={'primary':(BLUE,WHITE),'book':(ORANGE,WHITE),'light':('#f7eae4',DARK),'plain':(WHITE,BLUE),'dark':(DARK,WHITE)}[kind]
+    return ctk.CTkButton(p, text=s, command=fn, fg_color=b, text_color=f, hover_color='#6b192a' if f==WHITE else '#f1dfd6', font=(FONT,14,'bold'), width=38, height=36, corner_radius=8, **kw)
 def frame(p,bg=WHITE,**kw):return tk.Frame(p,bg=bg,**kw)
 def card(p,**kw):return frame(p,highlightbackground=EDGE,highlightthickness=1,**kw)
 def rule(p):frame(p,EDGE,height=1).pack(fill='x',pady=12)
@@ -32,7 +33,7 @@ def picture(p,path,height=170,width=240,caption='Chưa có ảnh phòng',darken=
         if not path:raise OSError()
         path=Path(str(path).replace('\\','/'));path=path if path.is_absolute() else ROOT/path
         with Image.open(path) as src: im=ImageOps.exif_transpose(src).convert('RGB')
-        if darken: im=Image.blend(im,Image.new('RGB',im.size,'#064879'),.58)
+        if darken: im=Image.blend(im,Image.new('RGB',im.size,'#371018'),.28)
     except (OSError,ValueError):
         im=None
         if path and caption=='Chưa có ảnh phòng':caption='Ảnh chưa có trên máy này'
@@ -44,8 +45,8 @@ def picture(p,path,height=170,width=240,caption='Chưa có ảnh phòng',darken=
             c.create_rectangle(0,0,e.width,e.height,fill=DARK if darken else '#e5edf4',outline='')
             if not darken:c.create_text(e.width/2,e.height/2,text=caption,fill=MUTED,font=(FONT,10),width=max(10,e.width-20))
         if darken:
-            c.create_text(34,25,text='GRANDSTAY  /  HOTEL & RESORT',fill='#bfeaff',font=(FONT,10,'bold'),anchor='nw')
-            c.create_text(32,54,text='Kỳ nghỉ tuyệt vời bắt đầu từ đây',fill=WHITE,font=(FONT,29,'bold'),anchor='nw',width=max(100,e.width-64))
+            c.create_text(34,25,text='GRANDSTAY  /  HOTEL & RESORT',fill='#f5ddbe',font=(FONT,10,'bold'),anchor='nw')
+            c.create_text(32,54,text='Kỳ nghỉ tuyệt vời bắt đầu từ đây',fill=WHITE,font=('Georgia',29,'bold'),anchor='nw',width=max(100,e.width-64))
             c.create_text(34,118,text='Tìm phòng phù hợp, xem giá rõ ràng và đặt phòng trực tuyến.',fill=WHITE,font=(FONT,12),anchor='nw',width=max(100,e.width-64))
     c.bind('<Configure>',fit);return c
 
@@ -82,7 +83,7 @@ def remember(view,page):
         if not view._page_history or view._page_history[-1]!=view._current_page:view._page_history.append(view._current_page)
         view._page_history=view._page_history[-40:]
     view._current_page=page
-    for k,b in view.nav_buttons.items():b.configure(bg='#e8f4fc' if k==page else WHITE,fg=DARK if k==page else MUTED)
+    for k,b in view.nav_buttons.items():b.configure(fg_color='#f7eae4' if k==page else WHITE,text_color=DARK if k==page else MUTED)
 
 def search(view,p,include_type=True):
     refresh_booking_dates(view.start,view.end)
@@ -103,7 +104,7 @@ def search(view,p,include_type=True):
 
 def home(view):
     view._remember_page('home');view._clear()
-    hero=picture(view.content,'assets/grandstay-exterior.png',210,1,darken=True);hero.pack(fill='x')
+    hero=picture(view.content,'assets/heritage-lobby.png',230,1,darken=True);hero.pack(fill='x')
     p=section(view);search(view,p)
     frame(p,BG,height=16).pack(fill='x');title(p,'Khám phá các hạng phòng','Chọn phòng theo nhu cầu lưu trú của bạn.')
     items=view.c.public_types();grid=frame(p,BG);grid.pack(fill='x')
@@ -115,6 +116,18 @@ def home(view):
         label(info,'Từ '+str(item['price'])+' / đêm',14,ORANGE,bold=True).pack(anchor='w',pady=(3,8))
         btn(info,'Xem phòng',lambda n=item['name']:(view.type_name.set(n),view.show_rooms()),'light').pack(fill='x')
     if not items:label(grid,'Chưa có loại phòng.',11,MUTED,BG).pack() 
+    offers = view.c.promotions(public=True)
+    if offers:
+        area = section(view)
+        title(area, 'Chương trình khuyến mãi')
+        offer_grid = frame(area, BG)
+        offer_grid.pack(fill='x')
+        for index, offer in enumerate(offers[:3]):
+            tile = card(offer_grid, padx=14, pady=12)
+            tile.grid(row=0, column=index, sticky='nsew', padx=4)
+            offer_grid.columnconfigure(index, weight=1, uniform='offers')
+            label(tile, offer['name'], 14, DARK, bold=True, wraplength=240).pack(anchor='w')
+            label(tile, f"Mã: {offer['code']} · Đến {offer['ends_on']}", 10, MUTED).pack(anchor='w')
     features(view);footer(view)
 
 def rooms(view):
@@ -373,7 +386,7 @@ def history(view,booking_code='',phone=''):
     except Exception as exc:error(view,exc);return
     tabs=frame(p,BG);tabs.pack(fill='x',pady=10);area=frame(p,BG);area.pack(fill='x');buttons={}
     def render(key='all'):
-        for k,b in buttons.items():b.configure(bg=BLUE if k==key else WHITE,fg=WHITE if k==key else MUTED)
+        for k,b in buttons.items():b.configure(fg_color=BLUE if k==key else WHITE,text_color=WHITE if k==key else MUTED)
         for w in area.winfo_children():w.destroy()
         visible=[r for r in records if key=='all' or r['status']==key or (key=='cancelled' and r['status'] in ('expired','no_show'))]
         if not visible:label(area,'Không có đơn trong mục này.',12,MUTED,BG).pack(pady=20);btn(area,'Tìm phòng',view.show_rooms,'light').pack();return

@@ -1,4 +1,5 @@
 """Thanh menu trái dùng chung cho trang quản trị và lễ tân."""
+import customtkinter as ctk
 import tkinter as tk
 from tkinter import ttk
 
@@ -16,23 +17,20 @@ NAV_GROUPS = [
 ]
 
 
-class SidebarPageButton(tk.Button):
+class SidebarPageButton(ctk.CTkButton):
     """An outlined page action with a clear selected and keyboard focus state."""
 
     def __init__(self, parent, text, command, *, nested=False):
-        super().__init__(parent, command=command, anchor='w', cursor='hand2',
-                         font=(SEMIBOLD, 10), padx=12 if nested else 8, pady=5,
-                         relief='flat', bd=0, highlightthickness=1,
-                         highlightcolor=ACCENT_HOVER, takefocus=True)
+        super().__init__(parent, command=command, anchor='w', width=40, height=32,
+                         corner_radius=7, font=(SEMIBOLD, 13), border_spacing=10)
         self._page_text = text
         self.set_selected(False)
 
     def set_selected(self, selected):
         self.configure(text=f"{'●' if selected else '›'}  {self._page_text}",
-                       bg=ACCENT if selected else WHITE, fg=WHITE if selected else NAVY,
-                       activebackground=ACCENT_HOVER if selected else SIDEBAR_HOVER,
-                       activeforeground=WHITE if selected else NAVY,
-                       highlightbackground=ACCENT if selected else '#a7c5d7')
+                       fg_color='#f7e7d2' if selected else SIDEBAR,
+                       text_color=NAVY if selected else WHITE,
+                       hover_color='#ecd4be' if selected else '#772436')
 
 
 def build_sidebar(view, app, allowed_tabs):
@@ -43,7 +41,7 @@ def build_sidebar(view, app, allowed_tabs):
     left = tk.Frame(view, bg=SIDEBAR, width=228, highlightbackground=EDGE, highlightthickness=1)
     left.pack(side='left', fill='y')
     left.pack_propagate(False)
-    logo = brand(left, tagline='HOTEL & RESORT')
+    logo = brand(left, on_dark=True, tagline='HOTEL & RESORT')
     logo.pack(anchor='w', padx=20, pady=(18, 16))
     tk.Frame(left, bg=EDGE, height=1).pack(fill='x', padx=16, pady=(0, 8))
     buttons = {}
@@ -76,7 +74,7 @@ def build_sidebar(view, app, allowed_tabs):
             continue
         group_title = tk.Frame(content, bg=SIDEBAR)
         group_title.pack(fill='x', padx=12, pady=(10, 4))
-        tk.Label(group_title, text=heading, fg=NAVY, bg=SIDEBAR,
+        tk.Label(group_title, text=heading, fg=WHITE, bg=SIDEBAR,
                  font=(SEMIBOLD, 9, 'bold')).pack(side='left')
         tk.Frame(group_title, bg=EDGE, height=1).pack(side='left', fill='x', expand=True, padx=(8, 0))
         for key, label in entries:

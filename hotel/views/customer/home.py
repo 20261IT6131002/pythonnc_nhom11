@@ -13,10 +13,10 @@ from hotel.views.components.widget_helpers import (add_tree, choice_id, booking_
 
 @lru_cache(maxsize=1)
 def _banner_photo():
-    path = Path(__file__).resolve().parents[3] / 'assets' / 'grandstay-exterior.png'
+    path = Path(__file__).resolve().parents[3] / 'assets' / 'heritage-lobby.png'
     with Image.open(path) as image:
         photo = image.convert('RGB')
-    return Image.blend(Image.new('RGB', photo.size, '#083554'), photo, 0.36)
+    return Image.blend(Image.new('RGB', photo.size, '#340e16'), photo, 0.74)
 
 
 def photo_background(parent):

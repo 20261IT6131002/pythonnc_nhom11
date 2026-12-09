@@ -6,6 +6,7 @@ from pathlib import Path
 from time import monotonic
 
 from PIL import Image, ImageOps, ImageTk
+import customtkinter as ctk
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -14,15 +15,15 @@ from hotel.views.customer.theme import (BACKGROUND, EDGE, FONT, GOLD, GOLD_LIGHT
 from hotel.views.components.widget_helpers import error, form_dialog
 
 
-DEEP_BLUE = '#064879'
+BURGUNDY = '#641827'
 PANEL_BG = '#FFFFFF'
-FIELD_BG = '#f2f5f8'
-PALE_BLUE = '#eaf5fc'
+FIELD_BG = '#fbf7f4'
+BLUSH = '#f6e9e2'
 
 
-class LoginView(tk.Frame):
+class LoginView(ctk.CTkFrame):
     def __init__(self, parent, controller, app):
-        super().__init__(parent, bg=WHITE)
+        super().__init__(parent, fg_color=WHITE, corner_radius=0)
         self.c, self.app = controller, app
         self.mode = 'login'
         self.fields = {}
@@ -34,7 +35,7 @@ class LoginView(tk.Frame):
         header.pack(fill='x')
         brand(header, tagline='HOTEL & RESORT').pack(side='left', padx=38, pady=8)
         tk.Button(header, text='←  Quay lại', command=app.back_from_login,
-                  font=(FONT, 10, 'bold'), bg=WHITE, fg=DEEP_BLUE,
+                  font=(FONT, 10, 'bold'), bg=WHITE, fg=BURGUNDY,
                   activeforeground=GOLD, bd=0, relief='flat',
                   cursor='hand2').pack(side='right', padx=40)
 
@@ -45,9 +46,9 @@ class LoginView(tk.Frame):
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=2, uniform='auth_halves')
         body.grid_columnconfigure(1, weight=3, uniform='auth_halves')
-        self.left = tk.Frame(body, bg=DEEP_BLUE)
+        self.left = tk.Frame(body, bg=BURGUNDY)
         self.left.grid(row=0, column=0, sticky='nsew')
-        cover = tk.Canvas(self.left, bg=DEEP_BLUE, highlightthickness=0)
+        cover = tk.Canvas(self.left, bg=BURGUNDY, highlightthickness=0)
         cover.pack(fill='both', expand=True)
         with Image.open(Path(__file__).resolve().parents[3] / 'assets' / 'grandstay-exterior.png') as source:
             exterior = source.convert('RGB')
@@ -82,7 +83,7 @@ class LoginView(tk.Frame):
         self.form_canvas.pack(side='left', fill='both', expand=True)
         self.form_scroll.configure(command=self.form_canvas.yview)
         self.panel = tk.Frame(self.form_canvas, bg=PANEL_BG, padx=36, pady=27,
-                              highlightthickness=1, highlightbackground='#DFE7EF')
+                              highlightthickness=1, highlightbackground=EDGE)
         self.panel_window = self.form_canvas.create_window(0, 24, window=self.panel,
                                                             anchor='n')
         self.form_canvas.bind('<Configure>', self._fit_panel)
@@ -96,12 +97,12 @@ class LoginView(tk.Frame):
                         font=(FONT, size, weight), **options)
 
     def _heading(self, eyebrow, title, description):
-        self._label(self.panel, 'GRANDSTAY  /  TÀI KHOẢN', 9, '#087fc4', WHITE, 'bold').pack(anchor='w', pady=(0, 7))
-        self._label(self.panel, title, 25, DEEP_BLUE, WHITE, 'bold').pack(anchor='w')
+        self._label(self.panel, 'GRANDSTAY  /  TÀI KHOẢN', 9, GOLD, WHITE, 'bold').pack(anchor='w', pady=(0, 7))
+        self._label(self.panel, title, 25, BURGUNDY, WHITE, 'bold').pack(anchor='w')
         self._label(self.panel, description, 10, MUTED, WHITE, justify='left', wraplength=390).pack(anchor='w', pady=(8, 17))
 
     def _field(self, key, caption, secret=False, initial=''):
-        self._label(self.panel, caption, 10, '#40546A', WHITE, 'bold').pack(
+        self._label(self.panel, caption, 10, INK, WHITE, 'bold').pack(
             anchor='w', pady=(5, 4))
         item = ttk.Entry(self.panel, width=36, font=(FONT, 11),
                          show='•' if secret else '')
@@ -111,37 +112,35 @@ class LoginView(tk.Frame):
         return item
 
     def _button(self, caption, callback, primary=True):
-        button = tk.Button(self.panel, text=caption, command=callback,
-                           bg='#087fc4' if primary else PALE_BLUE,
-                           fg=WHITE if primary else DEEP_BLUE,
-                           activebackground='#285477' if primary else '#D4E7F6',
-                           activeforeground=WHITE if primary else DEEP_BLUE,
-                           relief='flat', bd=0, cursor='hand2',
-                           font=(FONT, 11, 'bold'), padx=16, pady=12)
+        button = ctk.CTkButton(self.panel, text=caption, command=callback,
+                               fg_color=BURGUNDY if primary else BLUSH,
+                               text_color=WHITE if primary else BURGUNDY,
+                               hover_color='#80263a' if primary else '#eedbd3',
+                               corner_radius=8, height=40, font=(FONT, 14, 'bold'))
         button.pack(fill='x', pady=(8, 0))
         return button
 
     def _link(self, caption, target):
         tk.Button(self.panel, text=caption,
                   command=lambda: self._switch(target), bg=WHITE,
-                  fg=DEEP_BLUE, activeforeground=GOLD,
+                  fg=BURGUNDY, activeforeground=GOLD,
                   relief='flat', bd=0, cursor='hand2',
                   font=(FONT, 10, 'bold')).pack(pady=(10, 0))
 
     def _tabs(self):
-        tabs = tk.Frame(self.panel, bg=PALE_BLUE, padx=5, pady=5)
+        tabs = tk.Frame(self.panel, bg=BLUSH, padx=5, pady=5)
         tabs.pack(fill='x', pady=(0, 10))
         tabs.grid_columnconfigure(0, weight=1, uniform='auth_tabs')
         tabs.grid_columnconfigure(1, weight=1, uniform='auth_tabs')
         for col, (mode, caption) in enumerate((('login', 'ĐĂNG NHẬP'),
                                                 ('register', 'ĐĂNG KÝ'))):
             active = self.mode == mode
-            tk.Button(tabs, text=caption, command=lambda mode=mode: self._switch(mode),
-                      font=(FONT, 11, 'bold'), cursor='hand2', relief='flat', bd=0,
-                      bg=DEEP_BLUE if active else PALE_BLUE,
-                      fg=WHITE if active else '#4F657A',
-                      activebackground='#285477', activeforeground=WHITE,
-                      pady=12).grid(row=0, column=col, sticky='ew')
+            ctk.CTkButton(tabs, text=caption, command=lambda mode=mode: self._switch(mode),
+                          font=(FONT, 14, 'bold'), height=38, corner_radius=7,
+                          fg_color=BURGUNDY if active else BLUSH,
+                          text_color=WHITE if active else INK,
+                          hover_color='#80263a' if active else '#eedbd3').grid(
+                              row=0, column=col, sticky='ew', padx=2)
 
     def _fit_panel(self, _event=None):
         """Center a short form; allow vertical scrolling for longer forms."""
@@ -209,17 +208,17 @@ class LoginView(tk.Frame):
             self._heading('Bước 2/2 • Xác thực email', 'Kiểm tra hộp thư',
                           'Nhập mã OTP gồm 6 chữ số vừa được gửi đến email của bạn.')
             address = self.pending_registration['email']
-            self._label(self.panel, address, 11, DEEP_BLUE, WHITE, 'bold',
+            self._label(self.panel, address, 11, BURGUNDY, WHITE, 'bold',
                         wraplength=390).pack(anchor='w', pady=(0, 14))
             field = self._field('otp', 'Mã xác minh (hiệu lực 10 phút)')
-            self._button('Xác nhận OTP và tạo tài khoản  →', self._register)
+            self._button('Xác nhận OTP và tạo tài khoản  →', self._submit_registration)
             self._button('Gửi lại mã OTP', self._resend_registration_otp, False)
             self._link('← Chỉnh sửa thông tin đăng ký', 'register')
             self._link('Đã có tài khoản? Đăng nhập', 'login')
-            field.bind('<Return>', lambda _event: self._register())
+            field.bind('<Return>', lambda _event: self._submit_registration())
         elif self.mode == 'forgot':
             self._label(self.panel, 'BƯỚC 1 / 2  ·  KHÔI PHỤC TÀI KHOẢN', 9,
-                        DEEP_BLUE, WHITE, 'bold').pack(anchor='w', pady=(0, 10))
+                        BURGUNDY, WHITE, 'bold').pack(anchor='w', pady=(0, 10))
             self._heading('Khôi phục bảo mật', 'Quên mật khẩu?',
                           'Nhập email đã đăng ký và xác minh để nhận mã khôi phục.')
             field = self._field('email', 'Email đã đăng ký',
@@ -232,13 +231,13 @@ class LoginView(tk.Frame):
                 self._switch('forgot')
                 return
             self._label(self.panel, 'BƯỚC 2 / 2  ·  XÁC MINH & ĐỔI MẬT KHẨU', 9,
-                        DEEP_BLUE, WHITE, 'bold').pack(anchor='w', pady=(0, 10))
+                        BURGUNDY, WHITE, 'bold').pack(anchor='w', pady=(0, 10))
             self._heading('Khôi phục bảo mật', 'Đặt lại mật khẩu',
                           'Nếu email đã được xác minh, mã OTP sẽ được gửi đến hộp thư của bạn. Kiểm tra cả mục Spam.')
-            info = tk.Frame(self.panel, bg=PALE_BLUE, padx=12, pady=10)
+            info = tk.Frame(self.panel, bg=BLUSH, padx=12, pady=10)
             info.pack(fill='x', pady=(0, 8))
-            self._label(info, 'Email khôi phục', 9, MUTED, PALE_BLUE).pack(anchor='w')
-            self._label(info, self.pending_reset_email, 11, DEEP_BLUE, PALE_BLUE,
+            self._label(info, 'Email khôi phục', 9, MUTED, BLUSH).pack(anchor='w')
+            self._label(info, self.pending_reset_email, 11, BURGUNDY, BLUSH,
                         'bold', wraplength=350, justify='left').pack(anchor='w')
             field = self._field('otp', 'Mã OTP 6 chữ số (hiệu lực 10 phút)')
             self._field('password', 'Mật khẩu mới (ít nhất 8 ký tự)', secret=True)
@@ -318,7 +317,7 @@ class LoginView(tk.Frame):
         except Exception as exc:
             error(self, exc)
 
-    def _register(self):
+    def _submit_registration(self):
         try:
             if not self.pending_registration:
                 raise ValueError('Vui lòng điền thông tin đăng ký trước.')

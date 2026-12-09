@@ -1,17 +1,17 @@
-﻿"""Customer-facing booking colors; staff screens keep their own theme."""
+"""Customer-facing booking colors; staff screens keep their own theme."""
 from hotel.views.components.theme import (
     FONT, WHITE, SIDEBAR, SIDEBAR_HOVER, brand, hotel_art, text as base_text,
     solid_button as base_button,
 )
 
-BACKGROUND = '#edf6fc'
-DEEP = '#07548b'
-NAVY = '#103b5b'
-INK = '#173449'
-MUTED = '#506b7d'
-EDGE = '#c7dce9'
-GOLD = '#0875ae'
-GOLD_LIGHT = '#d5efff'
+BACKGROUND = '#fbf7f4'
+DEEP = '#631727'
+NAVY = '#501621'
+INK = '#35282a'
+MUTED = '#705e62'
+EDGE = '#e5d8d1'
+GOLD = '#8b2a3d'
+GOLD_LIGHT = '#f3dfc6'
 
 
 def text(parent, value, size=11, fg=INK, bg=WHITE, weight='normal', **kwargs):
@@ -25,7 +25,7 @@ def text(parent, value, size=11, fg=INK, bg=WHITE, weight='normal', **kwargs):
 
 def solid_button(parent, title, command, *, light=False, width=None):
     button = base_button(parent, title, command, light=light, width=width)
-    button.configure(bg='#e5f4ff' if light else '#006eaf',
+    button.configure(bg='#f8ebe4' if light else '#842237',
                      fg=DEEP if light else WHITE,
                      activebackground='#cceaff' if light else DEEP,
                      font=('Segoe UI Semibold', 10), padx=16, pady=8)

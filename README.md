@@ -1,4 +1,4 @@
-# GrandStay - Ứng dụng quản lý khách sạn bằng Tkinter, MVC, Python, MySQL
+# GrandStay - Ứng dụng quản lý khách sạn bằng CustomTkinter, MVC, Python, MySQL
 ## Cấu trúc MVC
 
 ```text
@@ -6,7 +6,7 @@ GrandStay_Tkinter_MVC_Nhom11/
 ├── main.py                       # Tạo duy nhất một tk.Tk(), kiểm tra kết nối MySQL
 ├── hotel/
 │   ├── config.py                 # Đọc cấu hình MySQL từ .env
-│   ├── views/                    # VIEW: chỉ Tkinter và sự kiện người dùng
+│   ├── views/                    # VIEW: CustomTkinter, Tk/ttk và sự kiện người dùng
 │   │   ├── desktop.py            # Cửa sổ gốc và chuyển màn hình
 │   │   ├── pages.py              # Danh mục trang, tiêu đề, cấu hình cột
 │   │   ├── staff.py              # Khung giao diện nhân viên; điều phối màn hình
@@ -47,7 +47,7 @@ GrandStay_Tkinter_MVC_Nhom11/
 └── CHAY_WINDOWS.bat
 ```
 
-Luồng xử lý: **Tkinter View → Controller → Service/Repository → SQLAlchemy Model → MySQL**. View không viết SQL, không thao tác trực tiếp với ORM. Controller và Service không hiển thị giao diện. Chỉ có **một `tk.Tk()`** và các màn hình `ttk.Frame` / hộp thoại `tk.Toplevel`.
+Luồng xử lý: **CustomTkinter View → Controller → Service/Repository → SQLAlchemy Model → MySQL**. View không viết SQL, không thao tác trực tiếp với ORM. Controller và Service không hiển thị giao diện. Chỉ có **một `customtkinter.CTk` chính** và các màn hình `ttk.Frame` / hộp thoại `tk.Toplevel`.
 
 Các lớp View dùng *Mixin* để chia nhỏ phương thức mà vẫn giữ nguyên bố cục gốc. `GuestView` điều phối các trang khách hàng; `StaffView` điều phối Admin/Lễ tân. `DesktopController` là giao diện nghiệp vụ duy nhất mà View gọi, còn các phương thức được đặt ở từng `*_controller.py`. `entities.py`, `guest.py`, `theme.py` và `widgets.py` là các đường import tương thích với code cũ; code mới nên import trực tiếp từ module đã tách. Tham khảo `MVC_STRUCTURE.md` để nhóm phân công theo file.
 

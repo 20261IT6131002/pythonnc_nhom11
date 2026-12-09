@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 from decimal import Decimal
 from datetime import timedelta
+import customtkinter as ctk
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageOps, ImageTk
@@ -10,14 +11,14 @@ from hotel.views.components.scrolling import scroll_panel
 from hotel.views.components.widget_helpers import add_tree, choice_id, error
 
 ROOT=Path(__file__).resolve().parents[3]
-BG='#f4f7fb'; WHITE='#ffffff'; INK='#19334a'; MUTED='#64768a'; EDGE='#e0e7ef'; BLUE='#0879bd'; DARK='#12364b'; TEAL='#08796f'; GREEN='#127a52'; FONT='Segoe UI'
+BG='#fbf7f4'; WHITE='#ffffff'; INK='#39252a'; MUTED='#755f63'; EDGE='#eadfda'; BLUE='#94273e'; DARK='#591521'; TEAL='#842237'; GREEN='#127a52'; FONT='Segoe UI'
 
 def label(p,s='',size=11,fg=INK,bg=WHITE,bold=False,**kw):
     return tk.Label(p,text=str(s),font=(FONT,size,'bold' if bold else 'normal'),fg=fg,bg=bg,**kw)
 def frame(p,bg=WHITE,**kw):return tk.Frame(p,bg=bg,**kw)
 def card(p,**kw):return frame(p,highlightbackground=EDGE,highlightthickness=1,**kw)
 def button(p,s,fn,primary=False,**kw):
-    return tk.Button(p,text=s,command=fn,bg=TEAL if primary else '#eaf2f6',fg=WHITE if primary else DARK,activebackground='#12665f' if primary else '#dce8ed',activeforeground=WHITE if primary else DARK,font=(FONT,10,'bold'),bd=0,padx=12,pady=9,cursor='hand2',**kw)
+    return ctk.CTkButton(p, text=s, command=fn, width=42, height=32, corner_radius=7, fg_color=TEAL if primary else '#f8ece7', text_color=WHITE if primary else DARK, hover_color='#671928' if primary else '#eeddd5', font=(FONT,13,'bold'), **kw)
 def money(v):
     try:return f'{Decimal(str(v)):,.0f} đ'.replace(',','.')
     except Exception:return str(v)
@@ -40,18 +41,23 @@ def photo(p,path,height=180):
 def admin_sidebar(view,app,allowed_tabs):
     from hotel.views.admin.admin_workspace import GROUPS
     left=frame(view,DARK,width=220);left.pack(side='left',fill='y');left.pack_propagate(False)
-    brand=frame(left,DARK,padx=16,pady=18);brand.pack(fill='x');label(brand,'GrandStay',22,WHITE,DARK,True).pack(anchor='w');label(brand,'QUẢN TRỊ KHÁCH SẠN',9,'#a6c4d4',DARK,True).pack(anchor='w',pady=4)
-    label(left,'ADMIN WORKSPACE',9,'#a6c4d4',DARK,True,pady=12).pack(side='bottom')
+    brand=frame(left,DARK,padx=16,pady=18);brand.pack(fill='x');label(brand,'GrandStay',22,WHITE,DARK,True).pack(anchor='w');label(brand,'QUẢN TRỊ KHÁCH SẠN',9,'#f1cbb0',DARK,True).pack(anchor='w',pady=4)
+    label(left,'ADMIN WORKSPACE',9,'#f1cbb0',DARK,True,pady=12).pack(side='bottom')
     body=scroll_panel(left,DARK);buttons={};groups={};parents={}
-    class Nav(tk.Button):
+    class Nav(ctk.CTkButton):
         def __init__(self,p,caption,callback):
-            super().__init__(p,text=caption,command=callback,anchor='w',font=(FONT,10),bd=0,padx=15,pady=8,cursor='hand2',activebackground='#24536a',activeforeground=WHITE);self.set_selected(False)
-        def set_selected(self,active):self.configure(bg=TEAL if active else DARK,fg=WHITE if active else '#d0e2eb')
+            super().__init__(p,text=caption,command=callback,anchor='w',width=40,height=32,
+                             font=(FONT,13),corner_radius=7,border_spacing=10)
+            self.set_selected(False)
+        def set_selected(self,active):
+            self.configure(fg_color='#f7e7d2' if active else DARK,
+                           text_color=DARK if active else WHITE,
+                           hover_color='#ecd4be' if active else '#762436')
     def show_group(name):
         for key,(head,child) in groups.items():
             if key==name:
-                child.pack(fill='x',after=head);head.configure(text='▾  '+key,bg='#24485b')
-            else:child.pack_forget();head.configure(text='▸  '+key,bg=DARK)
+                child.pack(fill='x',after=head);head.configure(text='▾  '+key,fg_color='#782739')
+            else:child.pack_forget();head.configure(text='▸  '+key,fg_color=DARK)
     for name,items in GROUPS:
         items=[(k,s) for k,s in items if k in allowed_tabs]
         if not items:continue
@@ -182,4 +188,5 @@ def room_editor(view,edit):
             for f in copied:f.unlink(missing_ok=True)
             status.configure(text=str(exc),fg='#b42318');error(view,exc);return
         view.render('rooms');messagebox.showinfo('GrandStay','Đã lưu phòng và album ảnh thành công.',parent=view.winfo_toplevel())
+    button(order,'Lưu phòng & album ảnh',save,True).pack(side='right')
     button(footer,'Lưu phòng & album ảnh',save,True).pack(side='right');button(footer,'Hủy',lambda:view.render('rooms')).pack(side='right',padx=6);redraw()

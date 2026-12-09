@@ -12,6 +12,7 @@ from hotel.views.screens.bookings import BookingsScreenMixin
 from hotel.views.screens.billing import BillingScreenMixin
 from hotel.views.screens.admin import AdminScreenMixin
 from hotel.views.screens.chat import StaffChatScreenMixin
+import customtkinter as ctk
 import tkinter as tk
 from tkinter import ttk
 
@@ -56,9 +57,9 @@ class _ActionBar(ttk.Frame):
 
 class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, RoomsScreenMixin,
                 CustomersScreenMixin, ServicesScreenMixin, PromotionsScreenMixin, BookingsScreenMixin,
-                BillingScreenMixin, AdminScreenMixin, StaffChatScreenMixin, tk.Frame):
+                BillingScreenMixin, AdminScreenMixin, StaffChatScreenMixin, ctk.CTkFrame):
     def __init__(self, parent, controller, app):
-        super().__init__(parent, bg=BACKGROUND)
+        super().__init__(parent, fg_color=BACKGROUND, corner_radius=0)
         self._previous_theme = install_staff_theme(self)
         self.c, self.app = controller, app
         self.admin = controller.user['role'] == 'admin'
@@ -100,14 +101,13 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         text(header, caption, 10, INK, WHITE, 'bold').pack(side='right', padx=12)
 
     def _page_heading(self, title, description, *, dashboard=False):
-        dashboard = False  # Compact operations workspace
         if dashboard:
             from hotel.views.customer.home import photo_background
             banner = tk.Frame(self.body, bg=DEEP, height=99)
             banner.pack(fill='x', pady=(0, 14))
             banner.pack_propagate(False)
             image = photo_background(banner)
-            image.create_text(20, 18, text=title, fill=WHITE, anchor='nw', font=(SEMIBOLD, 24))
+            image.create_text(20, 18, text='GrandStay · ' + ('Quản trị hệ thống' if self.admin else 'Quầy lễ tân'), fill=WHITE, anchor='nw', font=('Georgia', 23))
             subtitle = image.create_text(22, 61, text=description, fill=GOLD_LIGHT, anchor='nw',
                                          font=(SEMIBOLD, 10))
             image.bind('<Configure>', lambda event: image.itemconfigure(subtitle, width=max(1, event.width - 44)),

@@ -31,6 +31,17 @@ def board(view,embedded=False):
     label(top,'Quầy vận hành',17,INK,BG,True).pack(side='left');label(top,'  ·  '+hotel_today().strftime('%d/%m/%Y'),10,MUTED,BG).pack(side='left')
     button(top,'Làm mới',safe(lambda:load())).pack(side='right')
     if not admin:button(top,'+ Đặt phòng tại quầy',safe(view._available_rooms_page),True).pack(side='right',padx=7)
+    totals = {}
+    if embedded:
+        summary = frame(view.body, BG)
+        summary.pack(fill='x', pady=(0, 8))
+        for column, (key, (caption, tint, foreground)) in enumerate(STATES.items()):
+            tile = frame(summary, tint, padx=12, pady=5)
+            tile.grid(row=0, column=column, sticky='ew', padx=3)
+            summary.columnconfigure(column, weight=1, uniform='summary')
+            label(tile, caption, 10, foreground, tint).pack(side='left')
+            totals[key] = label(tile, '0', 15, foreground, tint, True)
+            totals[key].pack(side='right')
     quick=frame(view.body,BG);quick.pack(fill='x',pady=(0,8))
     for i,(name,key) in enumerate([('Nhận phòng','arrivals'),('Trả phòng','departures'),('Đơn online','online'),('Đơn tại quầy / cũ','walkin')]):
         if not admin:button(quick,name,lambda k=key:open_queue(k),i==0).pack(side='left',padx=(0,5))
@@ -98,10 +109,15 @@ def board(view,embedded=False):
         for w in queue.winfo_children()+legend.winfo_children():w.destroy()
         for name,key in [('Chờ nhận phòng','arrivals'),('Đến hạn trả','departures'),('Chờ xác nhận','pending')]:
             items=overview.get(key,[]);label(queue,f'{name} ({len(items)})',10,TEAL,bold=True).pack(anchor='w',pady=(8,4))
-            for r in items:button(queue,f"{r['customer']}\nPhòng {r['room']}",lambda r=r,k=key:open_queue(k,r),wraplength=130,justify='left').pack(fill='x',pady=3)
+            for r in items:button(queue,f"{r['customer']}\nPhòng {r['room']}",lambda r=r,k=key:open_queue(k,r),anchor='w').pack(fill='x',pady=3)
             if not items:label(queue,'Không có đơn',9,MUTED).pack(anchor='w')
         counts=Counter(r['status'] for r in rooms)
-        for i,(k,(t,bg,fg)) in enumerate(STATES.items()):label(legend,f'{t} {counts[k]}',9,fg,bg,True,padx=4,pady=5).grid(row=i//2,column=i%2,sticky='ew',padx=2,pady=2);legend.columnconfigure(i%2,weight=1)
+        for i,(k,(t,bg,fg)) in enumerate(STATES.items()):
+            if embedded:
+                totals[k].configure(text=str(counts[k]))
+            else:
+                label(legend,f'{t} {counts[k]}',9,fg,bg,True,padx=4,pady=5).grid(row=i//2,column=i%2,sticky='ew',padx=2,pady=2)
+                legend.columnconfigure(i%2,weight=1)
         draw()
     for var in (state,floor,query):var.trace_add('write',lambda *_:view._safe(draw))
     load()

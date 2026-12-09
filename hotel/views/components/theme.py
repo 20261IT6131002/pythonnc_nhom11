@@ -3,16 +3,16 @@ from __future__ import annotations
 
 import tkinter as tk
 
-NAVY = '#19334d'
-DEEP = '#10273c'
-SIDEBAR = '#173149'
-SIDEBAR_HOVER = '#294b65'
+NAVY = '#661928'
+DEEP = '#46111c'
+SIDEBAR = '#591521'
+SIDEBAR_HOVER = '#782639'
 GOLD = '#c9a36d'
 GOLD_LIGHT = '#e8c28f'
-INK = '#293847'
-MUTED = '#75828f'
-EDGE = '#e3eaf0'
-BACKGROUND = '#f6f8fb'
+INK = '#39282c'
+MUTED = '#766368'
+EDGE = '#e7dcd8'
+BACKGROUND = '#fbf7f4'
 WHITE = '#ffffff'
 FONT = 'Segoe UI'
 
