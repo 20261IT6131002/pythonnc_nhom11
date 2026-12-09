@@ -324,7 +324,7 @@ def admin_overview_page(view):
     label(head,hotel_today().strftime('%d/%m/%Y'),11,MUTED,BG).pack(side='left');ttk.Button(head,text='Làm mới',command=lambda:view._safe(lambda:view.render('dashboard'))).pack(side='right')
     button(head,f"Đối soát online ({s['payment_queue']})",lambda:view._safe(view._review_online_payment)).pack(side='right',padx=6)
     kpi=tk.Frame(view.body,bg=BG);kpi.pack(fill='x',pady=(0,10))
-    for i,(title,value,note,tab) in enumerate([('Thực thu thuần',s['net'],'Thu trừ hoàn tiền hôm nay','reports'),('Tỷ lệ lấp đầy',s['occupancy'],'Phòng có khách','calendar'),('Phòng có khách',s['occupied'],'Đã nhận, chưa trả','staying'),('Phòng kinh doanh',s['rooms'],'Đang hoạt động','rooms')]):
+    for i,(title,value,note,tab) in enumerate([('Thực thu thuần',s['net'],'Tổng tiền thực nhận hôm nay','reports'),('Tỷ lệ lấp đầy',s['occupancy'],'Phòng có khách','calendar'),('Phòng có khách',s['occupied'],'Đã nhận, chưa trả','staying'),('Phòng kinh doanh',s['rooms'],'Đang hoạt động','rooms')]):
         box=card(kpi,padx=9,pady=9);box.grid(row=0,column=i,sticky='nsew',padx=3);kpi.columnconfigure(i,weight=1,uniform='metric')
         label(box,title,10,MUTED,bold=True).pack(anchor='w');label(box,value,17,TEAL,bold=True,wraplength=145,justify='left').pack(anchor='w',pady=5);label(box,note,9,MUTED,wraplength=140,justify='left').pack(anchor='w');ttk.Button(box,text='Chi tiết',command=lambda t=tab:view._on_nav(t)).pack(anchor='w',pady=(5,0))
     split=tk.Frame(view.body,bg=BG);split.pack(fill='both',expand=True);split.columnconfigure(0,weight=4);split.columnconfigure(1,weight=2);split.rowconfigure(0,weight=1)

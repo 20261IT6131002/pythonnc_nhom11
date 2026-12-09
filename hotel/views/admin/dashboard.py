@@ -69,20 +69,18 @@ class AdminReportsMixin:
             cards = [
                 ('Thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
                 ('Tiền đặt cọc nhận vào', rep['deposits_total'], f"{rep['deposits_count']} GD cọc"),
-                ('Tiền đã hoàn lại', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
-                ('THỰC THU THUẦN', rep['net_revenue'], 'Thu trừ hoàn tiền (không phải doanh thu kế toán)'),
+                ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng tiền thanh toán và đặt cọc thực nhận'),
                 ('Công nợ còn thiếu', rep['total_due'], f"{rep['invoices_count']} HĐ trong kỳ"),
             ]
 
             for idx, (label, val, note) in enumerate(cards):
                 is_net = label == 'THỰC THU THUẦN'
-                is_refund = label.startswith('Tiền đã hoàn')
                 surface = PANEL_TINT if is_net else WHITE
                 cell = tk.Frame(kpi_frame, bg=surface, highlightbackground=EDGE,
                                 highlightthickness=1, padx=10, pady=9)
                 cell.grid(row=0, column=idx, sticky='nsew', padx=4)
                 text(cell, label, 9, MUTED, surface, 'bold', wraplength=132, justify='left').pack(anchor='w')
-                color = SUCCESS if is_net else (DANGER if is_refund else NAVY)
+                color = SUCCESS if is_net else NAVY
                 text(cell, str(val), 14 if is_net else 13, color, surface, 'bold').pack(anchor='w', pady=(4, 3))
                 text(cell, note, 9, MUTED, surface, wraplength=132, justify='left').pack(anchor='w')
             for i in range(len(cards)):
@@ -133,7 +131,6 @@ class AdminReportsMixin:
             method_cols = [('name', 'Phương thức thanh toán', 180),
                            ('payment', 'Thu thanh toán', 140),
                            ('deposit', 'Thu đặt cọc', 140),
-                           ('refund', 'Chi hoàn tiền', 140),
                            ('net', 'Thực thu thuần', 150)]
             add_tree(tab_methods, method_cols, rep['methods'])
 
@@ -182,7 +179,7 @@ class AdminReportsMixin:
         def draw(*_):
             for child in holder.winfo_children():child.destroy()
             if selected.get()==options[0]:
-                d=chart('Dòng tiền trong kỳ',['Thanh toán','Đặt cọc','Hoàn tiền','Thực thu thuần'],[data['payments'],data['deposits'],-data['refunds'] if data['refunds'] else 0,data['net']],'đ',subtitle='Thu trừ hoàn tiền; không phải doanh thu kế toán')
+                d=chart('Dòng tiền trong kỳ',['Thanh toán','Đặt cọc','Tổng thực thu'],[data['payments'],data['deposits'],data['net']],'đ',subtitle='Tổng tiền thanh toán và đặt cọc thực nhận')
             elif selected.get()==options[1]:
                 labels,values=period_series(data['daily_net'],start,end)
                 d=chart('Thực thu theo thời gian',labels,values,'đ','line',subtitle=period)

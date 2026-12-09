@@ -39,7 +39,7 @@ def test_real_reports_and_history(hotel):
     r=c.chat_send('hiện đang có bao nhiêu phòng');sid=r['session_id'];assert '3 phòng' in r['reply'] and '2 phòng đang kinh doanh' in r['reply'];assert r['chart']['values']==[1,1,1]
     r=c.chat_send('tỷ lệ lấp đầy hôm nay',sid);assert '50.0%' in r['reply'] and r['chart']['values']==[1,1]
     r=c.chat_send('còn bao nhiêu phòng',sid);assert '1/2' in r['reply']
-    r=c.chat_send('doanh thu hôm nay',sid);assert r['chart']['values']==[700000,500000,-100000,1100000]
+    r=c.chat_send('doanh thu hôm nay',sid);assert r['chart']['values']==[700000,500000,1100000]
     r=c.chat_send('dịch vụ nào có giá trị phát sinh cao nhất',sid);assert r['chart']['labels'][0]=='Spa'
     r=c.chat_send('dịch vụ nào được sử dụng nhiều nhất',sid);assert r['chart']['labels'][0]=='Giặt ủi'
     r=c.chat_send('vẽ biểu đồ nhé',sid);assert r['chart']['labels'][0]=='Giặt ủi'

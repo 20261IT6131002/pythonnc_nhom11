@@ -117,124 +117,22 @@ def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
 
 
 def suggest_cancellation_refund(booking: Booking) -> dict:
-    """Gợi ý số tiền hoàn hủy theo chính sách của khách sạn:
-    - Hủy trước ngày nhận phòng >= 3 ngày: Hoàn 100% số tiền đã đóng.
-    - Hủy trước ngày nhận phòng 1-2 ngày: Hoàn 50% số tiền đã đóng (phí phạt 50%).
-    - Hủy trong ngày nhận hoặc sau đó: Không hoàn cọc (phí phạt 100%).
-    """
-    total_collected = booking_total_collected(booking)
-    total_refunded = booking_refunds_total(booking)
-    refundable_limit = max(Decimal('0'), total_collected - total_refunded)
-    from sqlalchemy.orm import object_session
-    from hotel.models.entities import BookingCancellation, SystemSetting
-    db = object_session(booking)
-    saved = db.get(BookingCancellation,booking.id) if db is not None else None
-    if saved:
-        remaining=max(Decimal('0'), saved.refundable-max(Decimal('0'),total_refunded-saved.refunds_before))
-        return {'suggested_amount':min(refundable_limit,remaining),'refundable_limit':refundable_limit,'policy':saved.policy,'days_ahead':saved.days_ahead}
-
-    if refundable_limit <= 0:
-        return {
-            'suggested_amount': Decimal('0'),
-            'refundable_limit': Decimal('0'),
-            'policy': 'Chưa có khoản tiền nào để hoàn lại.',
-            'days_ahead': 0
-        }
-
+    """Chính sách hiện tại: không áp dụng hoàn tiền / hoàn cọc khi hủy phòng hoặc không đến."""
     from hotel.models.common import hotel_today
     days_ahead = (booking.checkin_date - hotel_today()).days
-    def setting(key, default):
-        row=db.get(SystemSetting,key) if db is not None else None
-        return int(row.value) if row else default
-    window=setting('cancel_full_days',3)
-    partial=setting('cancel_partial_percent',50)
-    if days_ahead >= window:
-        suggested = refundable_limit
-        policy = f'Hủy trước ngày nhận phòng {days_ahead} ngày (≥ {window} ngày): Hoàn 100% tiền đã thu ({suggested:,.0f} VND).'
-    elif 1 <= days_ahead < window:
-        suggested = money(refundable_limit * Decimal(partial) / 100)
-        policy = f'Hủy trước ngày nhận phòng {days_ahead} ngày (1-{window-1} ngày): Hoàn {partial}% ({suggested:,.0f} VND), phí phạt hủy {100-partial}%.'
-    else:
-        suggested = Decimal('0')
-        policy = 'Hủy trong ngày nhận phòng hoặc quá hạn: Phí phạt 100% (không hoàn tiền theo chính sách).'
-
     return {
-        'suggested_amount': suggested,
-        'refundable_limit': refundable_limit,
-        'policy': policy,
-        'days_ahead': days_ahead
+        'suggested_amount': Decimal('0'),
+        'refundable_limit': Decimal('0'),
+        'policy': 'Khách sạn không áp dụng hoàn tiền / hoàn cọc khi hủy phòng hoặc không đến.',
+        'days_ahead': days_ahead,
     }
 
 
 def record_refund(db: Session, booking: Booking, amount: Decimal | str | float,
                   method: str, reason: str = '', actor_id: int | None = None,
                   deposit_id: int | None = None, invoice_id: int | None = None) -> Refund:
-    """Ghi nhận giao dịch hoàn tiền cho khách hàng."""
-    booking = db.scalar(select(Booking).where(Booking.id == booking.id).with_for_update())
-    if not booking:
-        raise ValueError('Không tìm thấy đơn đặt phòng.')
-
-    amount = money(amount)
-    if amount <= 0:
-        raise ValueError('Số tiền hoàn lại phải lớn hơn 0.')
-
-    total_collected = booking_total_collected(booking)
-    total_refunded = booking_refunds_total(booking)
-    refundable_limit = max(Decimal('0'), total_collected - total_refunded)
-
-    if amount > refundable_limit:
-        raise ValueError(f'Số tiền hoàn ({amount:,.0f} VND) vượt quá số tiền có thể hoàn ({refundable_limit:,.0f} VND).')
-
-    if method not in {'cash', 'bank_transfer', 'card_manual'}:
-        raise ValueError('Phương thức hoàn tiền không hợp lệ.')
-
-    if deposit_id:
-        dep = db.get(BookingDeposit, deposit_id)
-        if not dep or dep.booking_id != booking.id:
-            raise ValueError('Phiếu thu không thuộc đơn này.')
-        remaining = dep.amount - sum((r.amount for r in dep.refunds if r.status == 'completed'), Decimal('0'))
-        if amount > remaining: raise ValueError('Số tiền vượt phần còn lại của phiếu thu.')
-    if invoice_id:
-        inv = db.get(Invoice, invoice_id)
-        if not inv or inv.booking_id != booking.id: raise ValueError('Hóa đơn không thuộc đơn này.')
-    # Tìm deposit liên quan nếu có
-    if not deposit_id and booking.deposits:
-        active_deposits = [d for d in booking.deposits if d.status == 'paid' and d.amount - sum((r.amount for r in d.refunds if r.status == 'completed'), Decimal('0')) >= amount]
-        if active_deposits:
-            deposit_id = active_deposits[0].id
-
-    # Tìm invoice liên quan nếu có
-    if not invoice_id and booking.invoice:
-        invoice_id = booking.invoice.id
-
-    refund = Refund(
-        booking_id=booking.id,
-        invoice_id=invoice_id,
-        deposit_id=deposit_id,
-        amount=amount,
-        method=method,
-        reason=str(reason)[:255] or 'Hoàn tiền cho khách hàng',
-        status='completed',
-        recorded_by=actor_id,
-    )
-    db.add(refund)
-
-    # Cập nhật trạng thái tiền cọc nếu hoàn hết cọc
-    if deposit_id:
-        dep = db.get(BookingDeposit, deposit_id)
-        if dep:
-            total_dep_refunded = sum((r.amount for r in dep.refunds), Decimal('0')) + amount
-            if total_dep_refunded >= dep.amount:
-                dep.status = 'refunded'
-
-    log_event(db, actor_id, 'refund.record', f'Đơn {booking.code} - Hoàn {amount:,.0f} VND ({method}): {reason}')
-    from hotel.models.entities import BookingPaymentRequest
-    request = db.get(BookingPaymentRequest, booking.id)
-    if request and request.status == 'late_received' and amount >= refundable_limit:
-        request.status = 'late_refunded'
-    db.commit()
-    db.refresh(refund)
-    return refund
+    """Chức năng hoàn tiền trong ứng dụng đã được tắt."""
+    raise ValueError('Hệ thống hiện không áp dụng chức năng hoàn tiền.')
 
 
 def comprehensive_financial_report(db: Session, date_from: date, date_to: date) -> dict:
@@ -362,18 +260,6 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
             'method': method_labels.get(d.method, d.method),
             'date': hotel_local_time(d.created_at).strftime('%Y-%m-%d %H:%M'),
             'reference': f"Cọc ({d.status}) - {d.reference}",
-        })
-    for r in refunds:
-        if r.status!='completed':continue
-        transactions.append({
-            'id': f"REF-{r.id}",
-            'type': 'Hoàn tiền',
-            'code': r.booking.code if r.booking else '-',
-            'customer': r.booking.customer.full_name if r.booking and r.booking.customer else '-',
-            'amount': -r.amount,
-            'method': method_labels.get(r.method, r.method),
-            'date': hotel_local_time(r.created_at).strftime('%Y-%m-%d %H:%M'),
-            'reference': f"Hoàn ({r.reason})",
         })
 
     transactions.sort(key=lambda x: x['date'], reverse=True)

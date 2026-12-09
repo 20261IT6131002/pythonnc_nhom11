@@ -361,6 +361,8 @@ def reschedule_booking(db: Session, booking: Booking, checkin: date, checkout: d
             raise ValueError('Không thể đổi ngày nhận sau khi khách đã check-in.')
         if checkout <= checkin:
             raise ValueError('Ngày trả phòng phải sau ngày nhận phòng.')
+        if checkout < booking.checkout_date:
+            raise ValueError('Không thể rút ngắn ngày trả phòng sau khi đã nhận phòng (chỉ hỗ trợ gia hạn).')
         if checkout < hotel_today():
             raise ValueError('Ngày trả phòng không được trong quá khứ.')
     else:

@@ -11,7 +11,7 @@ NAV_GROUPS = [
     ('LỄ TÂN', [('dashboard','Tổng quan hôm nay'), ('bookings','Đặt / nhận / trả phòng'), ('calendar','Lịch phòng'), ('staying','Khách đang lưu trú')]),
     ('TRA CỨU', [('rooms','Danh sách phòng'), ('types','Loại phòng & giá'), ('customers','Hồ sơ khách hàng')]),
     ('DỊCH VỤ', [('service_orders','Yêu cầu dịch vụ'), ('services','Danh mục dịch vụ'), ('promotions','Khuyến mãi')]),
-    ('THANH TOÁN', [('invoices','Hóa đơn & thanh toán'), ('deposits','Đặt cọc'), ('refunds','Hoàn tiền')]),
+    ('THANH TOÁN', [('invoices','Hóa đơn & thanh toán'), ('deposits','Đặt cọc')]),
     ('HỖ TRỢ', [('chat','Trợ lý lễ tân')]),
 ]
 

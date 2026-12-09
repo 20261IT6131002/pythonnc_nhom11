@@ -25,13 +25,8 @@ SECTIONS = (
         ('bank_account', 'Số tài khoản nhận tiền'),
         ('bank_holder', 'Tên chủ tài khoản'),
     )),
-    ('Chính sách hủy phòng', (
-        ('cancel_full_days', 'Hủy trước bao nhiêu ngày hoàn 100%'),
-        ('cancel_partial_percent', 'Hủy sát ngày: tỷ lệ hoàn (%)'),
-    )),
 )
-DEFAULTS = {'cancel_full_days': '3', 'cancel_partial_percent': '50',
-            'early_checkin_fee': '0', 'late_checkout_fee': '0'}
+DEFAULTS = {'early_checkin_fee': '0', 'late_checkout_fee': '0'}
 
 
 class AdminSettingsMixin:

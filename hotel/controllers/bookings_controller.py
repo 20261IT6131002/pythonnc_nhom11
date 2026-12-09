@@ -71,18 +71,6 @@ class BookingsControllerMixin:
                 return [{'id': booking.room_id, 'label': booking.room.number}]
             return [{'id': row.room_id, 'label': row.room.number} for row in assignments]
 
-    def prepare_early_checkout(self, booking_id):
-        from hotel.models.common import hotel_today
-        with self._session(read_committed=True) as db:
-            actor=self._require_staff(db)
-            b=self._must(db,Booking,booking_id)
-            if b.status!='checked_in' or b.invoice:
-                raise ValueError('Chỉ điều chỉnh trả sớm trước khi chốt hóa đơn.')
-            end=max(hotel_today(), b.checkin_date+timedelta(days=1))
-            if end<b.checkout_date:
-                business.reschedule_booking(db,b,b.checkin_date,end,actor)
-            return business.room_balance(db,b)
-
     def booking_balance(self, booking_id):
         with self._session() as db:
             self._require_staff(db)
@@ -97,6 +85,8 @@ class BookingsControllerMixin:
             start,end=date.fromisoformat(checkin),date.fromisoformat(checkout)
             if b.status=='checked_in':
                 if start!=b.checkin_date or end<hotel_today() or end<=start:raise ValueError('Ngày đổi không hợp lệ.')
+                if end < b.checkout_date:
+                    raise ValueError('Không thể rút ngắn ngày trả phòng sau khi đã nhận phòng (chỉ hỗ trợ gia hạn).')
             else:business.dates_in_order(start,end)
             if (end-start).days>366:raise ValueError('Tối đa 366 đêm.')
             rooms=[self._must(db,Room,rid) for rid in business.assigned_room_ids(b)]
@@ -234,9 +224,6 @@ class BookingsControllerMixin:
                 if status=='checked_out' and booking.invoice:
                     if business.local_now().date()<booking.checkin_date:
                         raise ValueError('Ngày trả thực tế không thể trước ngày nhận đã đặt.')
-                    from hotel.services.finance import booking_net_paid
-                    if booking_net_paid(booking)>booking.invoice.total_amount:
-                        raise ValueError('Khách đã trả thừa. Hãy xử lý hoàn tiền trước khi trả phòng.')
             business.change_booking_status(db, booking, status, actor)
 
     def calendar(self, first_day, days=7):

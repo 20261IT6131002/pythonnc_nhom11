@@ -35,8 +35,7 @@ def bookings(view):
         r=selected()
         prompt=f"{label} cho đơn {r['code']} – phòng {r['room']}?"
         if status in ('cancelled','no_show'):
-            policy=view.c.suggest_refund(r['id'])
-            prompt+='\n'+policy['policy']+'\nNếu có tiền hoàn, thực hiện hoàn thực tế rồi ghi nhận tại Tài chính.'
+            prompt+='\nLưu ý: Tiền cọc và tiền đã thanh toán sẽ không được hoàn lại theo chính sách khách sạn.'
         if status=='checked_in':prompt+='\nBạn đã đối chiếu danh tính khách và xác nhận phòng sẵn sàng bàn giao?'
         if not messagebox.askyesno(label,prompt,parent=view):return
         try:
@@ -44,17 +43,14 @@ def bookings(view):
         except ValueError as exc:
             if status=='checked_in' and ('Chỉ được nhận phòng' in str(exc)) and messagebox.askyesno('Nhận phòng sớm',str(exc)+'\nBạn đồng ý cho khách nhận sớm?',parent=view):
                 view.c.set_booking_status(r['id'],status,enforce_schedule=True,allow_early=True)
-            elif status=='checked_out' and ('Chỉ được trả phòng' in str(exc)) and messagebox.askyesno('Trả phòng sớm',str(exc)+'\nXác nhận trả sớm (tối thiểu một đêm)?',parent=view):
+            elif status=='checked_out' and ('Chỉ được trả phòng' in str(exc)) and messagebox.askyesno('Trả phòng sớm',str(exc)+'\nXác nhận cho khách trả phòng sớm (không hoàn lại tiền các đêm còn lại)?',parent=view):
                 view.c.set_booking_status(r['id'],status,enforce_schedule=True,allow_early=True)
             else: raise
         view._done(f'{label} thành công.')
     def checkout():
         r=selected();info=view.c.lookup(r['code'],r['phone'])
         if r['checkout'] > hotel_today().isoformat() and not info['has_invoice']:
-            if not messagebox.askyesno('Trả phòng sớm','Khách trả trước lịch. Rút ngắn số đêm còn lại (tối thiểu một đêm) và tính lại tiền phòng?',parent=view):return
-            balance=view.c.prepare_early_checkout(r['id'])
-            messagebox.showinfo('Tiền phòng sau điều chỉnh',f"Tiền phòng: {balance['total']:,.0f}đ\nĐã thu: {balance['paid']:,.0f}đ\nCần thu thêm: {balance['due']:,.0f}đ\nTiền thừa: {balance['excess']:,.0f}đ (đối chiếu lại sau khi chốt dịch vụ)",parent=view)
-            info=view.c.lookup(r['code'],r['phone'])
+            if not messagebox.askyesno('Trả phòng sớm','Khách trả phòng trước lịch đã đặt. Tiền phòng vẫn tính đủ theo số đêm đã đặt (không hoàn tiền các đêm còn lại). Tiếp tục chốt hóa đơn?',parent=view):return
         if not info['has_invoice']:
             preview=view.c.checkout_preview(r['id'])
             if not messagebox.askyesno('Chốt hóa đơn',f"Chốt hóa đơn cho {r['code']}?\nTiền phòng và phụ phí đã ghi nhận: {preview['total']:,.0f}đ\nPhụ phí trả muộn bổ sung: {preview['late_fee']:,.0f}đ\nHãy kiểm tra dịch vụ phát sinh trước.",parent=view):return
@@ -100,4 +96,4 @@ def bookings(view):
         if iid and view.tree.exists(iid):view.tree.selection_set(iid);view.tree.see(iid)
     entry.bind('<Return>',lambda e:view._safe(load));kind.trace_add('write',lambda *_:view._safe(load))
     ttk.Button(panel,text='Mở đơn đã chọn',style='Accent.TButton',command=lambda:view._safe(open_actions)).pack(anchor='e',pady=4)
-    ttk.Button(panel,text='Nghiệp vụ bổ sung (cọc, ưu đãi, hoàn tiền...)',command=more).pack(anchor='w',pady=(6,0));load()
+    ttk.Button(panel,text='Nghiệp vụ bổ sung (cọc, ưu đãi...)',command=more).pack(anchor='w',pady=(6,0));load()

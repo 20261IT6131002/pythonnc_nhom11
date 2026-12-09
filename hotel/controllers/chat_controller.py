@@ -532,10 +532,6 @@ class ChatControllerMixin:
                 raise PermissionError('Chỉ nhân viên được thực hiện thao tác này.')
             if tool == 'staff_status':
                 business.validate_stay_schedule(db, booking, args['status'])
-                if args['status']=='checked_out' and booking.invoice:
-                    from hotel.services.finance import booking_net_paid
-                    if booking_net_paid(booking)>booking.invoice.total_amount:
-                        raise ValueError('Khách đã trả thừa. Hãy xử lý hoàn tiền trước khi trả phòng.')
                 business.change_booking_status(db, booking, args['status'], user_id)
                 return f'Đã cập nhật {booking.code} → {args["status"]}.', None
             raise ValueError('Lệnh không hợp lệ.')
