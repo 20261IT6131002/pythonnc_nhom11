@@ -9,7 +9,7 @@ from hotel.views.customer.theme import BACKGROUND, DEEP, EDGE, FONT, INK, MUTED,
 
 GREEN = '#147653'
 AMBER = '#946200'
-TYPES = {'deposit':'Thu tiền trước / đặt cọc','payment':'Thanh toán hóa đơn','refund':'Hoàn tiền','request':'Yêu cầu thanh toán đặt phòng'}
+TYPES = {'deposit':'Thu tiền phòng trước','payment':'Thanh toán hóa đơn','refund':'Hoàn tiền','request':'Yêu cầu thanh toán đặt phòng'}
 METHODS = {'cash':'Tiền mặt','bank_transfer':'Chuyển khoản','card_manual':'Thẻ','vnpay':'VNPay'}
 STATES = {'paid':'Đã thu','applied':'Đã khấu trừ','refunded':'Đã hoàn','forfeited':'Đã xử lý theo chính sách','recorded':'Đã ghi nhận','completed':'Đã hoàn thành','pending':'Chờ xử lý','awaiting':'Chờ thanh toán','submitted':'Chờ xác minh','verified':'Đã xác minh','rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy','late_received':'Nhận tiền quá hạn','late_refunded':'Đã hoàn giao dịch quá hạn'}
 FEES = {'early_checkin_fee':'Phụ phí nhận phòng sớm','late_checkout_fee':'Phụ phí trả phòng muộn'}

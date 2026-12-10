@@ -1,6 +1,7 @@
 """Focused front desk UI, delegating writes to existing controllers."""
 import tkinter as tk
 from tkinter import ttk, messagebox
+from decimal import Decimal
 from hotel.models.common import hotel_today
 from hotel.views.components.widget_helpers import add_tree, center_dialog, pretty
 from hotel.views.operations_theme import (ACCENT, BACKGROUND, DANGER, DANGER_TINT, EDGE, FONT,
@@ -61,12 +62,18 @@ def bookings(view):
     hint=ttk.Label(actionbar,text='Chọn một đơn để xử lý.');hint.pack(side='left')
     action_buttons=ttk.Frame(actionbar);action_buttons.pack(side='right')
     def selected():return view._chosen()
+    def payment_action(r):
+        if r.get('online_payment') and r.get('online_payment_state') != 'verified':
+            return ('Chờ VNPay · Chi tiết', details)
+        return ('Thu đủ tiền phòng', view._booking_deposit)
+    def has_due(r):
+        return Decimal(str(r.get('room_payment_due', '0'))) > 0
     def transition(status,label):
         r=selected()
         prompt=f"{label} cho đơn {r['code']} – phòng {r['room']}?"
         if status in ('cancelled','no_show'):
             policy=view.c.suggest_refund(r['id'])
-            prompt+='\n'+policy['policy']+'\nNếu có tiền hoàn, thực hiện hoàn thực tế rồi ghi nhận tại Tài chính.'
+            prompt+='\n'+policy['policy']+'\nKhông hoàn tiền do khách hủy hoặc không đến.'
         if status=='checked_in':prompt+='\nBạn đã đối chiếu danh tính khách và xác nhận phòng sẵn sàng bàn giao?'
         if not messagebox.askyesno(label,prompt,parent=view):return
         try:
@@ -81,9 +88,8 @@ def bookings(view):
     def checkout():
         r=selected();info=view.c.lookup(r['code'],r['phone'])
         if r['checkout'] > hotel_today().isoformat() and not info['has_invoice']:
-            if not messagebox.askyesno('Trả phòng sớm','Khách trả trước lịch. Rút ngắn số đêm còn lại (tối thiểu một đêm) và tính lại tiền phòng?',parent=view):return
-            balance=view.c.prepare_early_checkout(r['id'])
-            messagebox.showinfo('Tiền phòng sau điều chỉnh',f"Tiền phòng: {balance['total']:,.0f}đ\nĐã thu: {balance['paid']:,.0f}đ\nCần thu thêm: {balance['due']:,.0f}đ\nTiền thừa: {balance['excess']:,.0f}đ (đối chiếu lại sau khi chốt dịch vụ)",parent=view)
+            if not messagebox.askyesno('Trả phòng sớm','Khách trả trước lịch. Tiền phòng theo đơn giữ nguyên, không hoàn lại. Tiếp tục?',parent=view):return
+            view.c.prepare_early_checkout(r['id'])
             info=view.c.lookup(r['code'],r['phone'])
         if not info['has_invoice']:
             preview=view.c.checkout_preview(r['id'])
@@ -127,8 +133,8 @@ def bookings(view):
         actions.pack(fill='both', expand=True)
         actions.columnconfigure((0, 1), weight=1, uniform='action')
         buttons=[('Chi tiết',details)]
-        if status=='pending':buttons += [('Xác nhận',lambda:transition('confirmed','Xác nhận đặt phòng')),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
-        elif status=='confirmed':buttons += [('Nhận phòng',lambda:transition('checked_in','Nhận phòng')),('Đổi ngày',view._reschedule_booking),('Không đến',lambda:transition('no_show','Đánh dấu không đến')),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
+        if status=='pending':buttons += [payment_action(r),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
+        elif status=='confirmed':buttons += [payment_action(r) if has_due(r) else ('Nhận phòng',lambda:transition('checked_in','Nhận phòng')),('Đổi ngày',view._reschedule_booking),('Không đến',lambda:transition('no_show','Đánh dấu không đến')),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
         elif status=='checked_in':buttons += [('Trả phòng',checkout),('Chi phí',view._booking_service_details),('Chuyển phòng',view._transfer_booking_room),('Gia hạn',view._reschedule_booking)]
         def run(callback):
             dialog.destroy()
@@ -161,7 +167,7 @@ def bookings(view):
             hint.configure(text='Chọn một đơn để xử lý.');return
         r=selected();view._desk_selected=str(r['id']);hint.configure(text=f"{r['code']} · {pretty(r['status'])}")
         ttk.Button(action_buttons,text='Chi tiết',command=lambda:view._safe(details)).pack(side='left',padx=3)
-        primary={'pending':('Xác nhận',lambda:transition('confirmed','Xác nhận đặt phòng')), 'confirmed':('Nhận phòng',lambda:transition('checked_in','Nhận phòng')), 'checked_in':('Trả phòng',checkout)}.get(r['status'])
+        primary={'pending':payment_action(r), 'confirmed':payment_action(r) if has_due(r) else ('Nhận phòng',lambda:transition('checked_in','Nhận phòng')), 'checked_in':('Trả phòng',checkout)}.get(r['status'])
         if primary:ttk.Button(action_buttons,text=primary[0],style='Accent.TButton',command=lambda:view._safe(primary[1])).pack(side='left',padx=3)
         ttk.Button(action_buttons,text='Thao tác khác',command=lambda:view._safe(open_actions)).pack(side='left',padx=3)
 
@@ -182,4 +188,4 @@ def bookings(view):
         if iid and view.tree.exists(iid):view.tree.selection_set(iid);view.tree.see(iid)
         update_actions()
     entry.bind('<Return>',lambda e:view._safe(load));kind.trace_add('write',lambda *_:view._safe(load))
-    ttk.Button(panel,text='Nghiệp vụ bổ sung (cọc, ưu đãi, hoàn tiền...)',command=more).pack(anchor='w',pady=(6,0));load()
+    ttk.Button(panel,text='Nghiệp vụ bổ sung (thu tiền, ưu đãi...)',command=more).pack(anchor='w',pady=(6,0));load()

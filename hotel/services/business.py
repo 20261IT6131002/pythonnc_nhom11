@@ -196,7 +196,7 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
     average_nightly = (total_room_price / nights).quantize(Decimal('0.01'))
     booking = Booking(code='BK-'+uuid4().hex[:10].upper(), customer_id=customer.id, room_id=room.id,
         checkin_date=checkin, checkout_date=checkout, guests=guests, nightly_price=average_nightly,
-        notes=notes.strip()[:1000], status=status)
+        notes=notes.strip()[:1000], status='pending')
     db.add(booking)
     discount = Decimal('0')
     db.flush()
@@ -212,6 +212,8 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
         from hotel.services.booking_payment import create_request
         db.flush()
         create_request(db, booking, discount)
+    elif room_charge(booking) - discount == 0:
+        booking.status = 'confirmed'
     log_event(db, actor_id, 'booking.create', booking.code)
     db.commit()
     db.refresh(booking)
@@ -269,7 +271,7 @@ def create_multi_room_booking(db: Session, *, name, phone, email, room_ids,
     combined_nightly = sum(prices, Decimal('0')).quantize(Decimal('0.01'))
     booking = Booking(code='BK-' + uuid4().hex[:10].upper(), customer_id=customer.id,
         room_id=rooms[0].id, checkin_date=checkin, checkout_date=checkout, guests=guests,
-        nightly_price=combined_nightly, notes=str(notes).strip()[:1000], status=status)
+        nightly_price=combined_nightly, notes=str(notes).strip()[:1000], status='pending')
     db.add(booking)
     db.flush()
     db.add_all([BookingRoom(booking_id=booking.id, room_id=room.id, guests=room_guest,
@@ -288,6 +290,8 @@ def create_multi_room_booking(db: Session, *, name, phone, email, room_ids,
         from hotel.services.booking_payment import create_request
         db.flush()
         create_request(db, booking, discount)
+    elif room_charge(booking) - discount == 0:
+        booking.status = 'confirmed'
     log_event(db, actor_id, 'booking.create_multi',
               f'{booking.code}: ' + ','.join(room.number for room in rooms))
     db.commit()
@@ -314,6 +318,10 @@ def change_booking_status(db, booking, new_status, actor_id):
         return
     if new_status not in transitions.get(current_status, set()):
         raise ValueError('Không được chuyển trạng thái theo yêu cầu.')
+    if new_status in ('confirmed', 'checked_in'):
+        due = room_prepayment_due(db, booking)
+        if due > 0:
+            raise ValueError(f'Phải thanh toán đủ 100% tiền phòng trước khi xác nhận/nhận phòng. Còn thiếu {due:,.0f} VND.')
     if new_status == 'no_show' and local_now().date() < booking.checkin_date:
         raise ValueError('Chỉ đánh dấu khách không đến từ ngày nhận phòng trở đi.')
     if new_status == 'checked_out':
@@ -394,6 +402,15 @@ def reschedule_booking(db: Session, booking: Booking, checkin: date, checkout: d
         while old_day < booking.checkout_date:
             preserve[old_day] = booking.nightly_price
             old_day += timedelta(days=1)
+    new_total = sum((preserve.get(checkin + timedelta(days=i),
+        sum((nightly_rate(db, room.room_type, checkin + timedelta(days=i)) for room in rooms), Decimal('0')))
+        for i in range((checkout-checkin).days)), Decimal('0'))
+    from hotel.models.entities import BookingPromotion
+    from hotel.services.finance import booking_net_paid
+    promo = db.get(BookingPromotion, booking.id)
+    new_net = new_total - (min(new_total, promo.discount_amount) if promo else Decimal('0'))
+    if new_net < booking_net_paid(booking) and new_total < room_charge(booking):
+        raise ValueError('Không giảm giá trị tiền phòng đã thanh toán. Khách có thể trả phòng sớm nhưng không được hoàn tiền.')
     booking.checkin_date, booking.checkout_date = checkin, checkout
     save_nightly_charges(db, booking, rooms, checkin, checkout, preserve)
     if booking.room_assignments:
@@ -451,6 +468,16 @@ def apply_stay_fee(db,booking,kind,actor_id=None):
         db.add(BookingFee(booking_id=booking.id,kind=kind,amount=amount))
         db.flush()
         log_event(db,actor_id,'stay.fee',f'{booking.code}: {kind} {amount}')
+
+def room_prepayment_due(db, booking):
+    """Room price after promotion, excluding charges incurred during stay."""
+    from hotel.models.entities import BookingPromotion
+    from hotel.services.finance import booking_net_paid
+    room = room_charge(booking)
+    promo = db.get(BookingPromotion, booking.id)
+    discount = min(room, promo.discount_amount) if promo else Decimal('0')
+    return max(Decimal('0'), room - discount - booking_net_paid(booking))
+
 
 def room_balance(db, booking):
     from hotel.models.entities import BookingPromotion

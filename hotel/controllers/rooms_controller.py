@@ -161,33 +161,6 @@ class RoomsControllerMixin:
                      'price': vnd(average_price)}))
             return result
 
-    def public_room_catalog(self, checkin, checkout, room_type_id=None):
-        """Read-only catalogue, including unavailable active rooms for the chosen dates."""
-        start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)
-        business.dates_in_order(start, end)
-        nights = (end - start).days
-        with self._session() as db:
-            rooms = business.find_rooms(db, guests=1, room_type_id=room_type_id)
-            available_ids = {r.id for r in business.find_rooms(
-                db, start, end, guests=1, room_type_id=room_type_id)}
-            result = []
-            checkin_time = business._configured_time(db, 'checkin_time', '14:00').strftime('%H:%M')
-            checkout_time = business._configured_time(db, 'checkout_time', '12:00').strftime('%H:%M')
-            for x in rooms:
-                t = x.room_type
-                image = db.scalar(select(RoomImage.image_url).where(
-                    RoomImage.room_type_id == t.id).order_by(
-                    RoomImage.sort_order, RoomImage.id).limit(1))
-                total = business.booking_total_price(db, t, start, end)
-                average = total / nights
-                result.append(dict(id=x.id, number=x.number, type=t.name,
-                    floor=x.floor, description=t.description, capacity=t.capacity,
-                    area_sqm=str(t.area_sqm or 0), amenities=[a.name for a in t.amenities],
-                    image_path=image, nightly_price=average, price=vnd(average),
-                    stay_total=total, bookable=x.id in available_ids,
-                    checkin_time=checkin_time, checkout_time=checkout_time))
-            return result
-
     def room_map(self, on_date=None):
         day = date.fromisoformat(on_date) if on_date else hotel_today()
         with self._session() as db:
@@ -245,13 +218,14 @@ class RoomsControllerMixin:
         """List active rooms, flag conflicts for the entire requested stay."""
         from hotel.controllers.room_presentation import enrich_room
         start, end = date.fromisoformat(checkin), date.fromisoformat(checkout)
-        if end <= start:
-            raise ValueError('Ngày trả phòng phải sau ngày nhận phòng.')
+        business.dates_in_order(start, end)
         with self._session() as db:
             free_ids = {r.id for r in business.find_rooms(db, start, end, guests=1,
                                                          room_type_id=room_type_id)}
             all_rooms = business.find_rooms(db, guests=1, room_type_id=room_type_id)
             results = []
+            checkin_time = business._configured_time(db, 'checkin_time', '14:00').strftime('%H:%M')
+            checkout_time = business._configured_time(db, 'checkout_time', '12:00').strftime('%H:%M')
             for room in all_rooms:
                 rt = room.room_type
                 average = business.booking_total_price(db, rt, start, end) / (end-start).days
@@ -261,7 +235,8 @@ class RoomsControllerMixin:
                     'capacity': rt.capacity, 'area_sqm': str(rt.area_sqm or 0),
                     'amenities': [a.name for a in rt.amenities], 'image_path': None,
                     'nightly_price': average, 'price': vnd(average),
-                    'bookable': room.id in free_ids,
+                    'bookable': room.id in free_ids, 'stay_total': average * (end-start).days,
+                    'checkin_time': checkin_time, 'checkout_time': checkout_time,
                 }))
             return results
 

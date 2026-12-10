@@ -634,7 +634,7 @@ class ChatControllerMixin:
                 else:
                     code = self.book(values, online_payment=(role == 'customer'))
                     booking_code = code
-                    result = (f'Đã tạo yêu cầu đặt phòng {code}.\nMời bạn hoàn tất thanh toán tiền phòng qua VNPay trong 15 phút. Đơn sẽ được tự động xác nhận ngay sau khi giao dịch thành công.' if role == 'customer' else f'Đặt phòng thành công!\nMã đặt phòng: {code}\nĐơn đã được xác nhận.')
+                    result = (f'Đã tạo yêu cầu đặt phòng {code}.\nMời bạn hoàn tất thanh toán 100% tiền phòng qua VNPay trong 15 phút. Đơn sẽ được tự động xác nhận ngay sau khi giao dịch thành công.' if role == 'customer' else f'Đã tạo đơn {code}. Mở danh sách đặt phòng để thu đủ 100% tiền phòng trước khi xác nhận và nhận phòng.')
             else:
                 result, _ = self._chat_execute_mutation(tool, values, role, user_id)
             status = 'completed'

@@ -25,27 +25,27 @@ def send_deposit_confirmation(booking: Booking, deposit: BookingDeposit,
     email = resolve_customer_email(booking, recipient_email)
     if not email:
         return False
-    subject = f"[GrandStay] Xác nhận đặt cọc phòng #{booking.code}"
+    subject = f"[GrandStay] Xác nhận thanh toán tiền phòng #{booking.code}"
     method_name = {'cash': 'Tiền mặt', 'bank_transfer': 'Chuyển khoản', 'card_manual': 'Thẻ tín dụng/ghi nợ', 'vnpay': 'VNPay'}.get(deposit.method, deposit.method)
     room_label = (assigned_room_numbers(booking)
                   if len(getattr(booking, 'room_assignments', []) or []) > 1
                   else f"{booking.room.number} ({booking.room.room_type.name})")
     body = (
         f"Kính gửi Quý khách {booking.customer.full_name if booking.customer else ''},\n\n"
-        f"Khách sạn GrandStay xin trân trọng thông báo đã ghi nhận khoản tiền đặt cọc cho đơn đặt phòng của Quý khách:\n"
+        f"Khách sạn GrandStay xin trân trọng thông báo đã ghi nhận khoản tiền phòng cho đơn đặt phòng của Quý khách:\n"
         f"  - Mã đặt phòng: {booking.code}\n"
         f"  - Phòng: {room_label}\n"
         f"  - Thời gian: {booking.checkin_date:%d/%m/%Y} đến {booking.checkout_date:%d/%m/%Y}\n"
-        f"  - Số tiền đặt cọc: {deposit.amount:,.0f} VND\n"
+        f"  - Số tiền phòng: {deposit.amount:,.0f} VND\n"
         f"  - Phương thức: {method_name}\n"
         f"  - Mã giao dịch / Ghi chú: {deposit.reference or 'Không có'}\n"
         f"  - Trạng thái đơn: {booking.status}\n\n"
-        f"Khoản tiền đặt cọc này sẽ được cấn trừ trực tiếp vào hóa đơn tổng khi Quý khách làm thủ tục trả phòng.\n"
-        f"Đính kèm email này là Phiếu thu tiền đặt cọc điện tử.\n\n"
+        f"Khoản tiền phòng này sẽ được cấn trừ trực tiếp vào hóa đơn tổng khi Quý khách làm thủ tục trả phòng.\n"
+        f"Đính kèm email này là Phiếu thu tiền phòng điện tử.\n\n"
         f"Trân trọng cảm ơn Quý khách,\n"
         f"Ban quản lý GrandStay Hotel & Resort"
     )
-    filename = f"phieu_dat_coc_{booking.code}.pdf" if pdf_bytes else None
+    filename = f"phieu_thu_tien_phong_{booking.code}.pdf" if pdf_bytes else None
     (delivery or mailer.send_email_with_attachment)(email, subject, body, pdf_bytes, filename)
     return True
 

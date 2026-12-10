@@ -101,6 +101,7 @@ def build_payment_url(
         'vnp_TmnCode': cfg['tmn_code'],
         'vnp_Amount': vnp_amount,
         'vnp_CurrCode': 'VND',
+        'vnp_BankCode': 'VNBANK',
         'vnp_TxnRef': ref,
         'vnp_OrderInfo': f'Thanh toan dat phong {booking_code}',
         'vnp_OrderType': 'other',

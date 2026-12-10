@@ -162,6 +162,7 @@ class AssistantPanel(ChatPanel):
         result=None
         def submit():
             nonlocal result
+            if not messagebox.askyesno('Điều kiện đặt phòng', 'Thanh toán đủ 100% tiền phòng qua ngân hàng VNPay. Khách chủ động hủy hoặc không đến không được hoàn tiền phòng. Bạn đồng ý?', parent=dlg): return
             result={**{k:str(v or '') for k,v in values.items()},**{k:v.get().strip() for k,v in fields.items()}};dlg.destroy()
         button(bar,'Quay lại hội thoại',dlg.destroy,True).pack(side='left');button(bar,'Xác nhận và đặt phòng',submit).pack(side='right')
         dlg.bind('<Escape>',lambda _:dlg.destroy());dlg.grab_set();dlg.wait_window();return result

@@ -14,7 +14,7 @@ GROUPS = [
     ('Phòng & giá', [('rooms','Danh sách phòng'),('types','Loại phòng & giá')]),
     ('Khách hàng', [('customers','Hồ sơ khách hàng'),('links','Duyệt liên kết lịch sử')]),
     ('Dịch vụ & ưu đãi', [('services','Danh mục dịch vụ'),('promotions','Khuyến mãi')]),
-    ('Tài chính', [('invoices','Hóa đơn & thanh toán'),('deposits','Tiền đặt cọc'),('refunds','Hoàn tiền'),('reports','Báo cáo tài chính')]),
+    ('Tài chính', [('invoices','Hóa đơn & thanh toán'),('deposits','Thu tiền phòng'),('reports','Báo cáo tài chính')]),
     ('Quản trị hệ thống', [('users','Tài khoản & nhân viên'),('logs','Nhật ký thao tác'),('settings','Cấu hình khách sạn')]),
     ('Trợ lý quản trị', [('chat','Trợ lý quản trị')]),
 ]

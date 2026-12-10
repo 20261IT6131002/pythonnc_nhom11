@@ -51,7 +51,7 @@ def detail_content(parent, data, row=None):
         tk.Label(cell,text=str(val),bg=background,fg=ink,font=(font,11,'bold'),wraplength=260,justify='left').pack(anchor='w')
         grid.columnconfigure(i%2,weight=1,uniform='detail')
     tk.Label(box,text='Thanh toán',bg=white,fg=navy,font=(font,12,'bold')).pack(anchor='w',pady=(8,4))
-    amounts=[('Tiền đã nhận qua đặt cọc',data.get('deposit'))]
+    amounts=[('Tiền phòng đã thu',data.get('deposit'))]
     if data.get('online_payment'):
         amounts.extend([('Đối soát tiền phòng',PAYMENT.get(data.get('online_payment_state'),'—')),('Tổng tiền phòng',data.get('room_total'))])
     elif row.get('estimate'): amounts.append(('Tiền phòng dự kiến',row['estimate']))

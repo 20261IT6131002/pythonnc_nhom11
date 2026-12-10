@@ -68,7 +68,7 @@ class AdminReportsMixin:
 
             cards = [
                 ('Thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
-                ('Tiền đặt cọc nhận vào', rep['deposits_total'], f"{rep['deposits_count']} GD cọc"),
+                ('Tiền phòng thu trước', rep['deposits_total'], f"{rep['deposits_count']} GD thu trước"),
                 ('Tiền đã hoàn lại', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
                 ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng thu trừ hoàn tiền'),
                 ('Công nợ còn thiếu', rep['total_due'], f"{rep['invoices_count']} HĐ trong kỳ"),
@@ -132,7 +132,7 @@ class AdminReportsMixin:
                 c.destroy()
             method_cols = [('name', 'Phương thức thanh toán', 180),
                            ('payment', 'Thu thanh toán', 140),
-                           ('deposit', 'Thu đặt cọc', 140),
+                           ('deposit', 'Thu tiền phòng', 140),
                            ('refund', 'Chi hoàn tiền', 140),
                            ('net', 'Thực thu thuần', 150)]
             add_tree(tab_methods, method_cols, rep['methods'])
@@ -182,7 +182,7 @@ class AdminReportsMixin:
         def draw(*_):
             for child in holder.winfo_children():child.destroy()
             if selected.get()==options[0]:
-                d=chart('Dòng tiền trong kỳ',['Thanh toán','Đặt cọc','Hoàn tiền','Thực thu thuần'],[data['payments'],data['deposits'],-data['refunds'] if data['refunds'] else 0,data['net']],'đ',subtitle='Thu trừ hoàn tiền; không phải doanh thu kế toán')
+                d=chart('Dòng tiền trong kỳ',['Thanh toán','Thu trước','Hoàn ngoại lệ/lịch sử','Thực thu thuần'],[data['payments'],data['deposits'],-data['refunds'] if data['refunds'] else 0,data['net']],'đ',subtitle='Thu trừ hoàn tiền; không phải doanh thu kế toán')
             elif selected.get()==options[1]:
                 labels,values=period_series(data['daily_net'],start,end)
                 d=chart('Thực thu theo thời gian',labels,values,'đ','line',subtitle=period)

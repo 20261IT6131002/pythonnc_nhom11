@@ -101,16 +101,16 @@ def deposit_receipt_pdf(deposit, booking):
         ('Số điện thoại', booking.customer.phone if booking.customer else '-'),
         ('Phòng', room_label),
         ('Thời gian lưu trú', f"{booking.checkin_date:%d/%m/%Y} → {booking.checkout_date:%d/%m/%Y}"),
-        ('SỐ TIỀN ĐẶT CỌC', f"{deposit.amount:,.0f} VND"),
+        ('SỐ TIỀN ĐÃ THU', f"{deposit.amount:,.0f} VND"),
         ('Phương thức thu', method_name),
         ('Mã giao dịch / Ghi chú', deposit.reference or deposit.notes or 'Không có'),
         ('Thời gian lập phiếu', hotel_local_time(deposit.created_at).strftime('%d/%m/%Y %H:%M')),
         ('Người thu tiền', recorder_name),
     ]
-    return _build('PHIẾU THU TIỀN ĐẶT CỌC - GRANDSTAY',
+    return _build('PHIẾU THU TIỀN PHÒNG - GRANDSTAY',
                   ('Khoản mục', 'Chi tiết'), rows, [
                       f'Số tiền bằng số: {deposit.amount:,.0f} VND',
-                      'Khoản tiền cọc này sẽ được trừ trực tiếp vào hóa đơn thanh toán khi trả phòng.',
+                      'Khoản tiền phòng đã thu này sẽ được trừ trực tiếp vào hóa đơn thanh toán khi trả phòng.',
                       'GrandStay Hotel & Resort xin trân trọng cảm ơn Quý khách!'
                   ])
 

@@ -44,14 +44,14 @@ def booking_net_paid(booking: Booking) -> Decimal:
     return max(Decimal('0'), booking_total_collected(booking) - booking_refunds_total(booking))
 
 
-def calculate_suggested_deposit(booking: Booking, percentage: int = 30) -> Decimal:
-    """Tính số tiền đặt cọc gợi ý (mặc định 30% tiền phòng dự kiến hoặc tối thiểu 1 đêm)."""
-    nights = max(1, (booking.checkout_date - booking.checkin_date).days)
-    room_total = room_charge(booking)
-    # 30% tổng tiền phòng, làm tròn đến hàng nghìn
-    suggested = (room_total * Decimal(percentage) / Decimal(100)).quantize(Decimal('1000'))
-    one_night = booking.nightly_price.quantize(Decimal('1000'))
-    return min(room_total, max(one_night, suggested))
+def calculate_suggested_deposit(booking: Booking, percentage: int = 100) -> Decimal:
+    """Compatibility name: return the full remaining room prepayment."""
+    from sqlalchemy.orm import object_session
+    from hotel.services.business import room_prepayment_due
+    db = object_session(booking)
+    if db is None:
+        return max(Decimal('0'), room_charge(booking) - booking_net_paid(booking))
+    return room_prepayment_due(db, booking)
 
 
 def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
@@ -75,22 +75,34 @@ def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
         raise ValueError('Đơn giữ phòng đã hết hạn. Không thể thu cọc.')
     request = db.get(BookingPaymentRequest, booking.id)
     if request and not online_verification:
-        raise ValueError('Đơn online cần xử lý tại chức năng Đối soát thanh toán.')
+        if request.status != 'verified':
+            raise ValueError('Đơn online cần thanh toán qua VNPay / Đối soát thanh toán; không thu tại quầy thay thế.')
+        if method != 'bank_transfer':
+            raise ValueError('Khoản tiền phòng bổ sung của đơn online phải thu qua ngân hàng.')
+    if not online_verification and method == 'vnpay':
+        raise ValueError('Chỉ cổng VNPay được ghi nhận giao dịch VNPay.')
     if booking.status == 'pending' and any(db.scalar(conflicting_query(rid, booking.checkin_date, booking.checkout_date).where(Booking.id != booking.id).limit(1)) is not None for rid in assigned_room_ids(booking)):
         raise ValueError('Phòng đã có đơn đặt trùng.')
     amount = money(amount)
     if amount <= 0:
-        raise ValueError('Số tiền đặt cọc phải lớn hơn 0.')
+        raise ValueError('Số tiền thanh toán phải lớn hơn 0.')
 
-    nights = max(1, (booking.checkout_date - booking.checkin_date).days)
-    expected_room_amount = room_charge(booking)
-    already_deposited = booking_deposits_total(booking)
-
-    if already_deposited + amount > expected_room_amount * Decimal('1.5'):
-        raise ValueError(f'Tổng tiền cọc ({already_deposited + amount:,.0f} VND) không được vượt quá 150% tiền phòng dự kiến.')
-
+    from hotel.services.business import room_prepayment_due
+    due = room_prepayment_due(db, booking)
+    if due <= 0:
+        raise ValueError('Đơn đã thanh toán đủ tiền phòng.')
+    if amount != due:
+        raise ValueError(f'Phải thu đúng toàn bộ tiền phòng còn thiếu: {due:,.0f} VND.')
     if method not in {'cash', 'bank_transfer', 'card_manual', 'vnpay'}:
-        raise ValueError('Phương thức thanh toán cọc không hợp lệ.')
+        raise ValueError('Phương thức thanh toán không hợp lệ.')
+    reference = str(reference or '').strip()
+    if method in {'bank_transfer', 'card_manual'}:
+        reference = reference.upper()
+        if not 3 <= len(reference) <= 100:
+            raise ValueError('Cần mã giao dịch ngân hàng/thẻ thực tế để đối chiếu.')
+        if db.scalar(select(BookingDeposit.id).where(BookingDeposit.method == method,
+                BookingDeposit.reference == reference).limit(1)) is not None:
+            raise ValueError('Mã giao dịch này đã được ghi nhận.')
 
     deposit = BookingDeposit(
         booking_id=booking.id,
@@ -106,9 +118,9 @@ def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
     # Nếu đơn đang ở trạng thái pending (chờ xác nhận), nhận cọc sẽ tự động chuyển sang confirmed
     if booking.status == 'pending':
         booking.status = 'confirmed'
-        log_event(db, actor_id, 'booking.status', f'{booking.code}: confirmed (sau khi nhận cọc)')
+        log_event(db, actor_id, 'booking.status', f'{booking.code}: confirmed (sau khi thu đủ tiền phòng)')
 
-    log_event(db, actor_id, 'deposit.record', f'Đơn {booking.code} - Cọc {amount:,.0f} VND ({method})')
+    log_event(db, actor_id, 'deposit.record', f'Đơn {booking.code} - Thu tiền phòng {amount:,.0f} VND ({method})')
     db.flush()
     if commit:
         db.commit()

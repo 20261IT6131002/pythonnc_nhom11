@@ -92,9 +92,7 @@ def update_settings(db, actor_id, values):
             if amount>100000000: raise ValueError('Phụ phí tối đa 100 triệu đồng.')
             value=str(amount)
         if key in ('cancel_full_days','cancel_partial_percent'):
-            if not value: value='3' if key=='cancel_full_days' else '50'
-            if not value.isdigit() or not (1 <= int(value) <= 365 if key=='cancel_full_days' else 0 <= int(value) <= 100):
-                raise ValueError('Chính sách hủy: 1–365 ngày, tỷ lệ hoàn 0–100%.')
+            raise ValueError('Chính sách hủy không hoàn tiền đã được cố định; không sửa tỷ lệ hoàn.')
         if key == 'hotel_name' and not value:
             raise ValueError('Tên khách sạn không được để trống.')
         setting = db.get(SystemSetting, key)

@@ -107,6 +107,12 @@ def transfer_room(db, booking_id: int, new_room_id: int, actor_id: int | None,
             delta = business.nightly_rate(db,target.room_type,night.day) - business.nightly_rate(db,source.room_type,night.day)
             night.amount = max(Decimal('0'), night.amount + delta)
     new_total = business.room_charge(booking)
+    from hotel.models.entities import BookingPromotion
+    from hotel.services.finance import booking_net_paid
+    promo = db.get(BookingPromotion, booking.id)
+    new_net = new_total - (min(new_total, promo.discount_amount) if promo else Decimal('0'))
+    if new_total < old_total and new_net < booking_net_paid(booking):
+        raise ValueError('Không chuyển sang phòng làm giảm tiền phòng đã thanh toán.')
     booking.nightly_price = business.money(new_total / (booking.checkout_date-booking.checkin_date).days)
     log_event(db, actor_id, 'stay.transfer_price', f'{booking.code}: {old_total} -> {new_total}')
     stamp = at or utc_now()

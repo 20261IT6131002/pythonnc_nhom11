@@ -3,7 +3,10 @@ from pathlib import Path
 from uuid import uuid4
 from decimal import Decimal
 from datetime import timedelta
-import customtkinter as ctk
+try:
+    import customtkinter as ctk
+except ImportError:
+    ctk = None  # Existing V11 Tkinter workspace does not require CTk.
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageOps, ImageTk
@@ -18,6 +21,8 @@ def label(p,s='',size=11,fg=INK,bg=WHITE,bold=False,**kw):
 def frame(p,bg=WHITE,**kw):return tk.Frame(p,bg=bg,**kw)
 def card(p,**kw):return frame(p,highlightbackground=EDGE,highlightthickness=1,**kw)
 def button(p,s,fn,primary=False,**kw):
+    if ctk is None:
+        return tk.Button(p, text=s, command=fn, bg=TEAL if primary else '#f8ece7', fg=WHITE if primary else DARK, activebackground='#671928' if primary else '#eeddd5', activeforeground=WHITE if primary else DARK, font=(FONT,10,'bold'), padx=12,pady=6,bd=0,cursor='hand2',**kw)
     return ctk.CTkButton(p, text=s, command=fn, width=42, height=32, corner_radius=7, fg_color=TEAL if primary else '#f8ece7', text_color=WHITE if primary else DARK, hover_color='#671928' if primary else '#eeddd5', font=(FONT,13,'bold'), **kw)
 def money(v):
     try:return f'{Decimal(str(v)):,.0f} đ'.replace(',','.')

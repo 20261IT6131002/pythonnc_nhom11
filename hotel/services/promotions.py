@@ -80,6 +80,9 @@ def redeem(db, booking_id, code, actor_id=None, *, commit=True):
         raise ValueError('Đơn đặt phòng không còn hiệu lực để áp dụng khuyến mãi.')
     if db.scalar(select(Invoice.id).where(Invoice.booking_id == booking.id).with_for_update()):
         raise ValueError('Hóa đơn đã chốt, không thể áp dụng khuyến mãi.')
+    from hotel.services.finance import booking_net_paid
+    if booking_net_paid(booking) > 0:
+        raise ValueError('Chỉ áp dụng mã khuyến mãi trước khi thu tiền phòng.')
     promotion = db.scalar(select(Promotion).where(Promotion.code == code).with_for_update())
     today = date.today()
     if (promotion is None or not promotion.active

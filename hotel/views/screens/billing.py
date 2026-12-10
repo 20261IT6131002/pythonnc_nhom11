@@ -91,7 +91,7 @@ class BillingScreenMixin:
                            ('Tiền dịch vụ', info['services_amount']),
                            ('Giảm giá', info['discount_amount']),
                            ('TỔNG CỘNG', info['total_amount']),
-                           ('Đã đặt cọc', info['deposit_total']),
+                           ('Đã thu tiền phòng', info['deposit_total']),
                            ('Đã thanh toán thêm', info['payment_total']),
                            ('Thực tế đã thu', info['net_paid']),
                            ('CÒN THIẾU', info['due'])]:
@@ -104,12 +104,12 @@ class BillingScreenMixin:
             text(line, val, 10, color, tint, 'bold' if is_bold else 'normal').pack(side='right')
 
         # Lịch sử các khoản thanh toán
-        text(body, 'Lịch sử thanh toán & đặt cọc', 11, NAVY, BACKGROUND, 'bold').pack(anchor='w', pady=(6, 4))
+        text(body, 'Lịch sử thanh toán', 11, NAVY, BACKGROUND, 'bold').pack(anchor='w', pady=(6, 4))
         tree_frame = ttk.Frame(body, style='Page.TFrame')
         tree_frame.pack(fill='both', expand=True)
         tx_rows = []
         for d in info['deposits']:
-            tx_rows.append({'id': f"DEP-{d['id']}", 'type': 'Tiền cọc', 'amount': d['amount'],
+            tx_rows.append({'id': f"DEP-{d['id']}", 'type': 'Tiền phòng đã thu', 'amount': d['amount'],
                             'method': d['method'], 'date': d['date'], 'note': d['reference'] or d['status']})
         for p in info['payments']:
             tx_rows.append({'id': f"PAY-{p['id']}", 'type': 'Thanh toán', 'amount': p['amount'],
@@ -127,27 +127,12 @@ class BillingScreenMixin:
         win.grab_set()
 
     def _record_deposit(self):
-        """Mở form thu tiền đặt cọc."""
-        # Lấy danh sách booking chưa thanh toán hoặc đang active
-        choices = [f"{b['id']} - {b['code']} / {b['customer']} (P.{b['room']})"
-                   for b in self.c.table('bookings') if b['status'] in ('pending', 'confirmed', 'checked_in')]
-        if not choices:
-            raise ValueError('Không có đơn đặt phòng nào cần thu cọc.')
-        try:
-            default_amount = str(int(self.c.suggested_deposit(choice_id(choices[0]))))
-        except Exception:
-            default_amount = ''
-        values = form_dialog(self, 'Ghi nhận thu tiền đặt cọc',
-            [('booking', 'Đơn đặt phòng', choices[0], choices),
-             ('amount', 'Số tiền cọc (VND)', default_amount),
-             ('method', 'Hình thức thu', 'cash', ['cash', 'bank_transfer', 'card_manual']),
-             ('reference', 'Mã giao dịch / Ngân hàng', ''),
-             ('notes', 'Ghi chú', '')])
-        if values is not None:
-            booking_id = choice_id(values['booking'])
-            deposit_id = self.c.record_deposit(booking_id, values['amount'], values['method'],
-                                               values['reference'], values['notes'])
-            self._done(f"Đã ghi nhận đặt cọc thành công! (Mã phiếu: DEP-{deposit_id})")
+        rows = [b for b in self.c.table('bookings') if b['status'] in ('pending', 'confirmed', 'checked_in')]
+        if not rows: raise ValueError('Không có đơn cần thu tiền phòng.')
+        choices = [f"{b['id']} - {b['code']} / {b['customer']}" for b in rows]
+        chosen = form_dialog(self, 'Chọn đơn thu đủ tiền phòng', [('booking', 'Đơn đặt phòng', choices[0], choices)])
+        if chosen is not None:
+            self._collect_room_payment(next(b for b in rows if b['id'] == choice_id(chosen['booking'])))
 
     def _deposit_pdf(self):
         row = self._chosen()

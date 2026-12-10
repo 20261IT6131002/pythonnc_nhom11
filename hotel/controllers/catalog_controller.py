@@ -49,7 +49,7 @@ class CatalogControllerMixin:
 
     def table(self, kind):
         with self._session() as db:
-            self._require_staff(db, admin=(kind in ('users', 'logs')))
+            self._require_staff(db, admin=(kind in ('users', 'logs', 'refunds')))
             repo = HotelRepository(db)
             if kind == 'types':
                 return [{'id': x.id, 'name': x.name, 'capacity': x.capacity,
@@ -77,7 +77,7 @@ class CatalogControllerMixin:
                 for x in repo.bookings():
                     request = db.get(BookingPaymentRequest,x.id)
                     dep = sum((d.amount for d in x.deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0')) if getattr(x, 'deposits', None) else Decimal('0')
-                    deposit_label = f"Đã cọc {vnd(dep)}" if dep > 0 else "Chưa cọc"
+                    deposit_label = f"Đã thu {vnd(dep)}" if dep > 0 else "Chưa thu"
                     if request:
                         pay_state=booking_payment.state(x,request)
                         deposit_label={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','rejected':'Chưa xác minh','verified':f'Đã thu {vnd(dep)}','expired':'Hết hạn','cancelled':'Đã hủy'}.get(pay_state,deposit_label)
@@ -90,6 +90,9 @@ class CatalogControllerMixin:
                         'checked_out_at': x.checked_out_at.isoformat(sep=' ', timespec='seconds') if x.checked_out_at else '',
                         'guests': x.guests, 'status': business.effective_booking_status(x),
                         'deposit': deposit_label,
+                        'room_payment_due': str(business.room_prepayment_due(db,x)),
+                        'online_payment': bool(request),
+                        'online_payment_state': booking_payment.state(x,request) if request else None,
                         'estimate': vnd(business.room_charge(x))
                     })
                 return rows
@@ -126,7 +129,7 @@ class CatalogControllerMixin:
                          'customer_email': finance_mailer.resolve_customer_email(d.booking) if d.booking else '',
                          'room': business.assigned_room_numbers(d.booking) if d.booking else '-',
                          'amount': vnd(d.amount), 'method': d.method, 'reference': d.reference,
-                         'status': 'Đã nhận' if d.status == 'paid' else 'Đã cấn trừ' if d.status == 'applied' else 'Đã hoàn cọc' if d.status == 'refunded' else d.status,
+                         'status': 'Đã nhận' if d.status == 'paid' else 'Đã cấn trừ' if d.status == 'applied' else 'Đã hoàn (lịch sử)' if d.status == 'refunded' else d.status,
                          'date': hotel_local_time(d.created_at).strftime('%Y-%m-%d %H:%M')}
                         for d in deposits]
             if kind == 'refunds':

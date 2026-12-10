@@ -26,7 +26,7 @@ class LoginView(tk.Frame):
         self.fields = {}
         self.pending_registration = None  # Only in memory while verifying OTP.
 
-        self._reset_email = ''
+        self.pending_reset_email = None
         self._cover_mode = None
         body = tk.Frame(self, bg=FIELD_BG)
         body.pack(fill='both', expand=True)
@@ -200,7 +200,7 @@ class LoginView(tk.Frame):
         if mode not in ('register', 'register_otp'):
             self.pending_registration = None
         if not mode.startswith('forgot'):
-            self._reset_email = ''
+            self.pending_reset_email = None
         self.mode = mode
         self._render()
 
@@ -259,19 +259,21 @@ class LoginView(tk.Frame):
             self._progress(('1. Email', '2. OTP & mật khẩu', '3. Hoàn tất'), 0)
             self._heading('', 'Quên mật khẩu',
                           'Nhập địa chỉ email đã xác minh để nhận mã khôi phục.')
-            field = self._field('email', 'Email đã đăng ký', initial=self._reset_email)
+            field = self._field('email', 'Email đã đăng ký', initial=self.pending_reset_email or '')
             self._button('Gửi mã xác minh', self._send_reset_otp)
-            self._action_link('Đã có mã OTP? Tiếp tục', self._open_reset_form, 'center')
             field.bind('<Return>', lambda _event: self._send_reset_otp())
         else:
             self._progress(('1. Email', '2. OTP & mật khẩu', '3. Hoàn tất'), 1)
             self._heading('', 'Đặt lại mật khẩu', 'Nhập mã OTP và mật khẩu mới. Mã được xác minh khi bạn gửi biểu mẫu.')
-            field = self._field('email', 'Email đã đăng ký', initial=self._reset_email)
-            self._field('otp', 'Mã OTP 6 chữ số')
+            if not self.pending_reset_email:
+                self._switch('forgot')
+                return
+            self._label(self.panel, self.pending_reset_email, 10, DEEP_BLUE).pack(anchor='w', pady=(0,8))
+            field = self._field('otp', 'Mã OTP 6 chữ số')
             self._field('password', 'Mật khẩu mới (ít nhất 8 ký tự)', secret=True)
             self._field('confirmation', 'Nhập lại mật khẩu mới', secret=True)
             self._button('Xác minh và đổi mật khẩu', self._reset_password)
-            self._button('Gửi lại mã xác minh', self._send_reset_otp, False)
+            self._button('Gửi lại mã xác minh', self._resend_reset_otp, False)
             self._link('← Đổi địa chỉ email', 'forgot')
             self.fields['confirmation'].bind('<Return>', lambda _event: self._reset_password())
         self._draw_cover()
@@ -284,10 +286,6 @@ class LoginView(tk.Frame):
         self.panel.update_idletasks()
         self._fit_panel()
         field.focus_set()
-
-    def _open_reset_form(self):
-        self._reset_email = self._value('email')
-        self._switch('forgot_otp')
 
     def _value(self, key):
         return self.fields[key].get().strip()
@@ -368,17 +366,34 @@ class LoginView(tk.Frame):
             error(self, exc)
 
     def _send_reset_otp(self):
+        if self.mode != 'forgot':
+            return
         try:
-            message = self.c.request_password_reset(self._value('email'))
+            email = self._value('email').lower()
+            # Backend validates email, rate-limits and raises on SMTP failure.
+            # Keep the same response for existing and nonexistent accounts.
+            self.c.request_password_reset(email)
+            self.pending_reset_email = email
+            self._switch('forgot_otp')
+        except Exception as exc:
+            error(self, exc)
+
+    def _resend_reset_otp(self):
+        if self.mode != 'forgot_otp' or not self.pending_reset_email:
+            return
+        try:
+            message = self.c.request_password_reset(self.pending_reset_email)
+            self.fields['otp'].delete(0, 'end')
+            self.fields['otp'].focus_set()
             messagebox.showinfo('GrandStay', message, parent=self.winfo_toplevel())
-            if self.mode == 'forgot':
-                self._open_reset_form()
         except Exception as exc:
             error(self, exc)
 
     def _reset_password(self):
+        if self.mode != 'forgot_otp' or not self.pending_reset_email:
+            return
         try:
-            self.c.reset_password_with_otp(self._value('email'), self._value('otp'),
+            self.c.reset_password_with_otp(self.pending_reset_email, self._value('otp'),
                                            self._value('password'),
                                            self._value('confirmation'))
             messagebox.showinfo('GrandStay', 'Đã đổi mật khẩu. Hãy đăng nhập lại.',

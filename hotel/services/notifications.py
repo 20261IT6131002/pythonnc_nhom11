@@ -34,11 +34,11 @@ def _emit(conn, info, key, title, body, *, staff=True, customer=True, email=True
         _insert(conn, EmailQueue, event_key=key+':mail', recipient=recipient,
                 subject=f'[GrandStay] {title} – {code}', body=f'Kính gửi Quý khách,\n\n{msg}\n\nTrân trọng, GrandStay.')
 
-STATUS={'pending':('Yêu cầu đặt phòng','Đã tiếp nhận yêu cầu; đơn chưa được xác nhận.'),
+STATUS={'pending':('Yêu cầu đặt phòng','Đã tiếp nhận yêu cầu; cần thanh toán đủ 100% tiền phòng để xác nhận.'),
     'confirmed':('Xác nhận đặt phòng','Đơn đặt phòng đã được xác nhận.'),
     'checked_in':('Đã nhận phòng','Chúc Quý khách có kỳ nghỉ vui vẻ!'),
     'checked_out':('Đã trả phòng','Kỳ lưu trú đã kết thúc. Quý khách có thể xem hóa đơn trong tài khoản.'),
-    'cancelled':('Đã hủy đặt phòng','Đơn đã hủy. Khoản hoàn tiền (nếu có) được xử lý riêng.'),
+    'cancelled':('Đã hủy đặt phòng','Đơn đã hủy. Trường hợp khách chủ động hủy không hoàn tiền phòng; nếu có lỗi giao dịch, liên hệ lễ tân.'),
     'no_show':('Khách không đến','Đơn được ghi nhận không đến. Vui lòng liên hệ lễ tân nếu cần hỗ trợ.')}
 
 def _after_flush(db, _ctx):
@@ -69,7 +69,7 @@ def _after_flush(db, _ctx):
             _emit(conn,_booking_info(conn,obj.booking_id),key,'Đã lập hóa đơn',f'Tổng hóa đơn: {obj.total_amount:,.0f}đ. Vui lòng kiểm tra các khoản đã thanh toán và số tiền còn phải trả.')
         elif new and isinstance(obj,(BookingDeposit,Refund,Payment)):
             bid=obj.booking_id if not isinstance(obj,Payment) else conn.scalar(select(Invoice.booking_id).where(Invoice.id==obj.invoice_id))
-            title='Đã nhận tiền đặt cọc' if isinstance(obj,BookingDeposit) else 'Đã ghi nhận hoàn tiền' if isinstance(obj,Refund) else 'Đã ghi nhận thanh toán'
+            title='Đã nhận tiền phòng' if isinstance(obj,BookingDeposit) else 'Đã ghi nhận hoàn tiền' if isinstance(obj,Refund) else 'Đã ghi nhận thanh toán'
             _emit(conn,_booking_info(conn,bid),key,title,f'Số tiền: {obj.amount:,.0f}đ.',email=False)
 
 def install(factory):

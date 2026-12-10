@@ -107,8 +107,8 @@ def execute(db, role, user_id, action, args, context):
         found = {item.key: item.value for item in rows if item.value}
         detail = '\n'.join(f'• {label}: {found[key]}' for key, label in fields.items() if key in found)
         return ('Thông tin khách sạn đang cấu hình trong MySQL:\n' + detail +
-                '\nChính sách đặt cọc/hủy phòng chưa được cấu hình thành dữ liệu tra cứu; '
-                'vui lòng liên hệ lễ tân để xác nhận điều khoản.'), {}, None
+                '\nThanh toán 100% tiền phòng trước khi nhận phòng. Khách hủy hoặc không đến không được hoàn tiền; '
+                'liên hệ lễ tân nếu có lỗi giao dịch.'), {}, None
     if action == 'room_prices':
         rows = db.scalars(select(RoomType).order_by(RoomType.nightly_price)).all()
         if not rows:

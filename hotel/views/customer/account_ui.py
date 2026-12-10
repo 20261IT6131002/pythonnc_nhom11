@@ -215,7 +215,7 @@ def detail(view,code, origin=None):
     if data:
         for k,label in [('room_total','Tiền phòng'),('service_total','Dịch vụ đã ghi phí'),('discount','Giảm giá'),('paid','Đã thanh toán'),('due','Còn phải trả' if data.get('invoice_id') else 'Còn lại tạm tính')]:pair(cost,label,data.get(k))
     else:
-        pair(cost,'Tiền đã nhận qua đặt cọc',d.get('deposit'));pair(cost,'Còn phải thu hóa đơn',d.get('due'));pair(cost,'Tiền phòng còn phải thu',d.get('room_balance_due'))
+        pair(cost,'Tiền phòng đã thu',d.get('deposit'));pair(cost,'Còn phải thu hóa đơn',d.get('due'));pair(cost,'Tiền phòng còn phải thu',d.get('room_balance_due'))
     if d.get('online_payment'):pair(cost,'Đối soát thanh toán',PAYMENT.get(d.get('online_payment_state'),d.get('online_payment_state')))
     actions=card(p);actions.pack(fill='x',pady=8);buttons=[]
     if state in ('pending','confirmed','checked_in'):buttons.append(('Soạn yêu cầu thay đổi',lambda:change(view,d)))
@@ -274,7 +274,7 @@ def cancel_request(view, code):
         return view.show_lookup(code)
 
     p = workspace(view, 'bookings', 'Yêu cầu hủy phòng',
-                  'Kiểm tra thông tin đơn và chính sách hoàn tiền trước khi liên hệ lễ tân.',
+                  'Kiểm tra thông tin đơn và chính sách không hoàn tiền trước khi liên hệ lễ tân.',
                   page='lookup', subpage='cancel')
     if p is None:
         return
@@ -314,7 +314,7 @@ def cancel_request(view, code):
     warning.pack(fill='x', pady=(0, 10))
     text(warning, '⚠  Lưu ý về chính sách hủy phòng', 11, warn_ink, warn_bg, 'bold').pack(anchor='w')
     description = text(warning,
-        'Việc hủy có thể phát sinh phí hoặc làm giảm số tiền được hoàn. Mức hoàn phụ thuộc thời điểm hủy, chính sách hiện hành và khoản tiền thực nhận. Vui lòng xác nhận với lễ tân trước khi quyết định.',
+        'Khách chủ động hủy phòng hoặc không đến sẽ không được hoàn tiền phòng đã thanh toán, bất kể thời điểm hủy.',
         10, warn_ink, warn_bg, justify='left', wraplength=480)
     description.pack(fill='x', anchor='w', pady=(6, 0))
     description.bind('<Configure>', lambda e: description.configure(wraplength=max(100, e.width-8)) if int(description.cget('wraplength')) != max(100, e.width-8) else None)
@@ -327,13 +327,13 @@ def cancel_request(view, code):
                      highlightthickness=1, bd=0, padx=9, pady=9, undo=True)
     reason.pack(fill='x', pady=(7, 10))
     acknowledged = tk.BooleanVar(master=box, value=False)
-    check = tk.Checkbutton(box, variable=acknowledged, text='Tôi hiểu việc hủy có thể phát sinh phí và cần lễ tân xác nhận mức hoàn tiền.',
+    check = tk.Checkbutton(box, variable=acknowledged, text='Tôi xác nhận đã hiểu chính sách không hoàn tiền phòng khi khách hủy.',
                            bg=WHITE, fg=INK, activebackground=WHITE, activeforeground=INK,
                            selectcolor=WHITE, highlightthickness=0, bd=0, font=(FONT,10),
                            anchor='w', justify='left', wraplength=480)
     check.pack(fill='x', anchor='w')
     check.bind('<Configure>', lambda e: check.configure(wraplength=max(100, e.width-32)) if int(check.cget('wraplength')) != max(100, e.width-32) else None)
-    note(box, 'Chỉ soạn và sao chép nội dung. Chưa gửi yêu cầu, chưa hủy đơn và chưa thực hiện hoàn tiền.')
+    note(box, 'Chỉ soạn và sao chép nội dung. Chưa gửi yêu cầu và chưa hủy đơn.')
     row = frame(box)
     row.pack(fill='x', pady=(8, 0))
     action(row, 'Giữ nguyên đặt phòng', back, False).pack(side='left')
@@ -354,7 +354,7 @@ def cancel_request(view, code):
             return cancel_request(view, code)
         message = (f'Mã đặt phòng: {code}\nLoại yêu cầu: Hủy phòng\n'
                    f"Phòng: {fresh['room']}\nNhận phòng: {fresh['checkin']}\nTrả phòng: {fresh['checkout']}\n"
-                   f'Lý do: {why}\nVui lòng xác nhận điều kiện hủy, phí hủy và số tiền được hoàn (nếu có).')
+                   f'Lý do: {why}\nTôi đã hiểu chính sách không hoàn tiền phòng khi hủy.')
         view.clipboard_clear()
         view.clipboard_append(message)
         success(view, 'Đã sao chép bản nháp yêu cầu hủy. Hãy gửi cho lễ tân qua kênh liên hệ của khách sạn. Đơn chưa bị hủy; chưa gửi vào hệ thống.')

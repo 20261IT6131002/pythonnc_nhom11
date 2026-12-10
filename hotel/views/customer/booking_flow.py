@@ -86,7 +86,7 @@ def summary(parent, view, rooms, quote):
         pair(parent, f"{r['type']} · P.{r['number']}", money(r['stay_total']))
     line(parent); pair(parent, 'Tổng tiền phòng', money(quote['total']), True)
     text(parent, 'Trước ưu đãi. Số tiền cuối cùng do hệ thống xác nhận khi tạo đơn.', 10, MUTED, WHITE, wraplength=280, justify='left').pack(anchor='w', pady=(8, 0))
-    tk.Label(parent, text='Thanh toán trực tuyến 100% qua VNPay. Vui lòng kiểm tra điều kiện đặt và hủy phòng.', bg=BACKGROUND, fg=DEEP, font=(FONT, 10), padx=10, pady=9, wraplength=280, justify='left').pack(fill='x', pady=10)
+    tk.Label(parent, text='Thanh toán trực tuyến 100% qua VNPay. Khách chủ động hủy hoặc không đến: không hoàn tiền phòng.', bg=BACKGROUND, fg=DEEP, font=(FONT, 10), padx=10, pady=9, wraplength=280, justify='left').pack(fill='x', pady=10)
 
 
 def begin(view, room):
@@ -180,7 +180,7 @@ def customer(view):
     def save_notes(): f['notes'].set(notes.get('1.0','end-1c'))
     notes.bind('<KeyRelease>',lambda _:save_notes());notes.bind('<FocusOut>',lambda _:save_notes())
     line(form)
-    text(form,'Thanh toán 100% tiền phòng trực tuyến qua VNPay. Đơn chỉ xác nhận khi giao dịch được xác minh.',10,MUTED,WHITE,wraplength=390,justify='left').pack(anchor='w')
+    text(form,'Thanh toán 100% tiền phòng trực tuyến qua VNPay. Đơn chỉ xác nhận khi giao dịch được xác minh. Khách hủy/không đến không hoàn tiền phòng.',10,MUTED,WHITE,wraplength=390,justify='left').pack(anchor='w')
     actions=tk.Frame(form,bg=WHITE);actions.pack(fill='x',pady=(14,0))
     solid_button(actions,'← Quay lại',lambda:(save_notes(),review(view)),light=True).pack(side='left')
     view._checkout_submit_button=solid_button(actions,'Tiếp tục thanh toán →',lambda:(save_notes(),submit(view)));view._checkout_submit_button.pack(side='right')
@@ -199,7 +199,7 @@ def submit(view):
         v=values(view);rooms,q=refresh_quote(view);ids=view._checkout_ids
         detail='\n'.join(f"{r['day']}: {money(r['amount'])}" for r in q['nights'][:14])
         if len(q['nights'])>14: detail+='\n…'
-        if not messagebox.askyesno('Kiểm tra giá phòng',f"{detail}\nTổng tiền phòng: {money(q['total'])}\nMã ưu đãi (nếu có) sẽ được kiểm tra trước thanh toán.\nTiếp tục?",parent=view): return
+        if not messagebox.askyesno('Kiểm tra giá phòng',f"{detail}\nTổng tiền phòng: {money(q['total'])}\nMã ưu đãi (nếu có) sẽ được kiểm tra trước thanh toán.\nKhách chủ động hủy hoặc không đến: không hoàn lại tiền phòng đã thanh toán.\nBạn đồng ý và tiếp tục?",parent=view): return
         v.update(room_id=ids[0],nightly_price=str(q['average']),total=str(q['total']))
         if len(ids)>1: v['room_ids']=ids.copy()
         code=view.c.book(v,online_payment=True);view._checkout_code=code

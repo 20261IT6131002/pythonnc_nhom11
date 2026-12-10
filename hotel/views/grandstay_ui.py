@@ -8,14 +8,14 @@ from PIL import Image, ImageOps, ImageTk
 from hotel.views.components.widget_helpers import booking_date_entry, refresh_booking_dates, error, pretty, choice_id
 
 ROOT = Path(__file__).resolve().parents[2]
-BG='#f3f6f8'; WHITE='#ffffff'; INK='#17343b'; MUTED='#5f737b'; EDGE='#dce5e7'; TEAL='#08606c'; RED='#dc412f'; GREEN='#16734d'; BLUE='#126dba'
+BG='#faf6f3'; WHITE='#ffffff'; INK='#28201d'; MUTED='#756460'; EDGE='#e2d2ce'; TEAL='#650f0d'; RED='#b42318'; GREEN='#16734d'; BLUE='#87302f'
 FONT='Segoe UI'
 
 def label(parent, text, size=11, fg=INK, bg=WHITE, bold=False, **kw):
     return tk.Label(parent, text=str(text), bg=bg, fg=fg, font=(FONT,size,'bold' if bold else 'normal'), **kw)
 
 def button(parent, text, command, color=TEAL, **kw):
-    return tk.Button(parent,text=text,command=command,bg=color,fg=WHITE,activebackground='#174c57',activeforeground=WHITE,disabledforeground='#dce5e7',bd=0,padx=13,pady=9,font=(FONT,10,'bold'),cursor='hand2',**kw)
+    return tk.Button(parent,text=text,command=command,bg=color,fg=WHITE,activebackground='#87302f',activeforeground=WHITE,disabledforeground='#dce5e7',bd=0,padx=13,pady=9,font=(FONT,10,'bold'),cursor='hand2',**kw)
 
 def card(parent, **kw):
     return tk.Frame(parent,bg=WHITE,highlightbackground=EDGE,highlightthickness=1,**kw)

@@ -45,7 +45,7 @@ def _summary(db,b):
         r=business.room_balance(db,b);text+=f'\nTiền phòng và phụ phí đã ghi nhận: {money(r["total"])}; đã thu {money(r["paid"])}.'
         if r['due']:text+=f' Còn phải thu {money(r["due"])} cho phần này.'
         text+=' Chưa chốt hóa đơn cuối kỳ.'
-    else:text+=f'\nSố tiền đã thanh toán: {money(finance.booking_net_paid(b))}. Liên hệ lễ tân nếu cần hỗ trợ thêm.'
+    else:text+=f'\nSố tiền thực nhận sau hoàn tiền: {money(finance.booking_net_paid(b))}. Khách hủy phòng không được hoàn tiền phòng đã thanh toán.'
     return text
 
 def run_query(db,role,user_id,action,args):

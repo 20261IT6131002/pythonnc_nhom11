@@ -71,6 +71,16 @@ class BookingsControllerMixin:
                 return [{'id': booking.room_id, 'label': booking.room.number}]
             return [{'id': row.room_id, 'label': row.room.number} for row in assignments]
 
+    def prepare_early_checkout(self, booking_id):
+        from hotel.models.common import hotel_today
+        with self._session(read_committed=True) as db:
+            actor=self._require_staff(db)
+            b=self._must(db,Booking,booking_id)
+            if b.status!='checked_in' or b.invoice:
+                raise ValueError('Chỉ điều chỉnh trả sớm trước khi chốt hóa đơn.')
+            # Keep the contracted nights and price. Actual departure is stored separately.
+            return business.room_balance(db,b)
+
     def booking_balance(self, booking_id):
         with self._session() as db:
             self._require_staff(db)
@@ -158,11 +168,11 @@ class BookingsControllerMixin:
                          else {'room_id': int(values['room_id'])})
             booking = create(db, name=name, phone=phone, email=email, **room_args,
                 checkin=start, checkout=end, guests=catalog.positive_int(values['guests'], 1, 30),
-                notes=values.get('notes', ''), status='confirmed' if actor else 'pending',
+                notes=values.get('notes', ''), status='pending',
                 actor_id=actor, customer_id=selected_customer,
                 promotion_code=values.get('promotion_code', ''),
-                expected_nightly_price=values.get('nightly_price'), expected_total=values.get('total'), online_payment=online_payment and not actor)
-            if online_payment and not actor and not self.user:
+                expected_nightly_price=values.get('nightly_price'), expected_total=values.get('total'), online_payment=not bool(actor))
+            if not actor and not self.user:
                 codes = getattr(self, '_guest_payment_codes', set())
                 codes.add(booking.code)
                 self._guest_payment_codes = codes
@@ -201,14 +211,14 @@ class BookingsControllerMixin:
                 'deposit': vnd(dep_total),
                 'online_payment': bool(request),
                 'online_payment_state': payment_state,
-                'room_total': vnd(business.room_balance(db, booking)['total']) if request else None,
+                'room_total': vnd(business.room_balance(db, booking)['total']),
                 'room_balance_due': vnd(business.room_balance(db,booking)['due']),
                 'room_excess': vnd(business.room_balance(db,booking)['excess']),
                 'has_invoice': has_inv,
                 'invoice_id': booking.invoice.id if has_inv else None,
                 'total_amount': vnd(booking.invoice.total_amount) if has_inv else None,
                 'due': vnd(inv_due) if has_inv else None,
-                'payment_status': ('Đã thanh toán đủ' if inv_due == 0 else f'Còn thiếu {vnd(inv_due)}') if has_inv else ('Đã thanh toán tiền phòng' if payment_state == 'verified' and business.room_balance(db, booking)['due'] == 0 and business.effective_booking_status(booking) not in ('cancelled','expired','no_show') else ('Đã đặt cọc' if dep_total > 0 else 'Chưa thanh toán'))
+                'payment_status': ('Đã thanh toán đủ' if inv_due == 0 else f'Còn thiếu {vnd(inv_due)}') if has_inv else ('Đã thanh toán đủ tiền phòng' if business.room_prepayment_due(db, booking) == 0 else ('Thanh toán một phần' if dep_total > 0 else 'Chưa thanh toán'))
             }
 
     def set_booking_status(self, booking_id, status, *, enforce_schedule=False, allow_early=False):

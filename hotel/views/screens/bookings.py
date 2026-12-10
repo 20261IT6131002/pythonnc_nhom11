@@ -50,8 +50,13 @@ class BookingsScreenMixin:
                         return
                     values['customer_id'] = choice_id(chosen['profile'])
             code = self.c.book(values)
-            self._done(f'Đặt phòng thành công: {code}\nTrạng thái: confirmed.\n'
-                       'Hệ thống đã kiểm tra phòng trống trong toàn bộ khoảng ngày.')
+            row = next((x for x in self.c.table('bookings') if x['code'] == code), None)
+            if row is None:
+                self._done(f'Đã tạo đơn {code}. Tra cứu đơn để thu tiền phòng.'); return
+            self._desk_selected = str(row['id'])
+            self._desk_filter = 'all'; self._desk_query = code
+            self._on_nav('bookings')
+            self._collect_room_payment(row)
 
     def _available_rooms_page(self):
         self._push_current_page()
@@ -207,7 +212,7 @@ class BookingsScreenMixin:
         try:
             self.c.set_booking_status(row['id'], target, enforce_schedule=True)
         except ValueError as exc:
-            if target != 'checked_in' or not messagebox.askyesno('Nhận phòng sớm',
+            if target != 'checked_in' or 'Chỉ được nhận phòng' not in str(exc) or not messagebox.askyesno('Nhận phòng sớm',
                     f'{exc}\n\nBạn có xác nhận cho khách nhận phòng sớm không?',
                     parent=self.winfo_toplevel()):
                 raise
@@ -266,7 +271,7 @@ class BookingsScreenMixin:
         if row['status'] != 'confirmed':
             raise ValueError('Chỉ đánh dấu khách không đến cho đơn đã xác nhận.')
         if not messagebox.askyesno('Xác nhận khách không đến',
-                f"Đánh dấu đơn {row['code']} là khách không đến? Phòng sẽ được giải phóng.",
+                f"Đánh dấu đơn {row['code']} là khách không đến? Phòng sẽ được giải phóng; tiền phòng đã thu không hoàn lại.",
                 parent=self.winfo_toplevel()):
             return
         self.c.set_booking_status(row['id'], 'no_show')
@@ -284,24 +289,35 @@ class BookingsScreenMixin:
         values = form_dialog(self, 'Chuyển trạng thái đặt phòng',
             [('status', f"Đơn {row['code']} đang {current_status}", statuses[0], statuses)])
         if values is not None:
+            if values['status'] == 'cancelled' and not messagebox.askyesno('Hủy phòng', 'Khách hủy phòng không được hoàn lại tiền phòng đã thanh toán. Xác nhận hủy?', parent=self): return
             self.c.set_booking_status(row['id'], values['status'], enforce_schedule=True)
             self._done(f"Đơn {row['code']} đã chuyển sang {values['status']}.")
 
     def _booking_deposit(self):
-        row = self._chosen()
-        try:
-            default_amount = str(int(self.c.suggested_deposit(row['id'])))
-        except Exception:
-            default_amount = ''
-        values = form_dialog(self, f"Thu tiền đặt cọc đơn #{row['code']} (Phòng {row['room']})",
-            [('amount', 'Số tiền đặt cọc (VND)', default_amount),
-             ('method', 'Phương thức thu', 'cash', ['cash', 'bank_transfer', 'card_manual']),
-             ('reference', 'Mã tham chiếu / Số tài khoản', ''),
-             ('notes', 'Ghi chú', '')])
-        if values is not None:
-            dep_id = self.c.record_deposit(row['id'], values['amount'], values['method'],
-                                           values['reference'], values['notes'])
-            self._done(f"Đã ghi nhận tiền đặt cọc thành công cho đơn {row['code']}.")
+        return self._collect_room_payment(self._chosen())
+
+    def _collect_room_payment(self, row):
+        info = self.c.lookup(row['code'], row['phone'])
+        if info.get('online_payment') and info.get('online_payment_state') != 'verified':
+            raise ValueError('Đơn online cần hoàn tất VNPay; không ghi nhận thu tại quầy thay thế.')
+        amount = self.c.suggested_deposit(row['id'])
+        if amount <= 0:
+            if row['status'] == 'pending':
+                self.c.set_booking_status(row['id'], 'confirmed')
+                self._done('Đơn đã thanh toán đủ, đã xác nhận.')
+            else: self._done('Đơn đã thanh toán đủ tiền phòng.')
+            return
+        methods = ['bank_transfer'] if info.get('online_payment') else ['cash', 'bank_transfer', 'card_manual']
+        values = form_dialog(self, f"Thanh toán 100% tiền phòng · {row['code']}",
+            [('amount', 'Toàn bộ số tiền còn thiếu (VND)', format(amount, 'f')),
+             ('method', 'Phương thức thu', methods[0], methods),
+             ('reference', 'Mã giao dịch ngân hàng/thẻ (nếu có)', ''),
+             ('notes', 'Ghi chú', '')], locked_fields=('amount',))
+        if values is None:
+            self._done(f"Đơn {row['code']} đã lưu; chưa được nhận phòng nếu chưa thu đủ tiền."); return
+        if not messagebox.askyesno('Xác nhận thực thu', f"Đã thực nhận đủ {amount:,.0f} VND? Chỉ xác nhận khi đã kiểm tra tiền thực tế và khách đã được thông báo chính sách hủy không hoàn tiền.", parent=self): return
+        self.c.record_deposit(row['id'], values['amount'], values['method'], values['reference'], values['notes'])
+        self._done(f"Đã thu đủ tiền phòng cho đơn {row['code']}. Có thể nhận phòng theo lịch.")
 
     def _calendar(self):
         top = tk.Frame(self.body, bg=WHITE, padx=12, pady=8, highlightbackground=EDGE, highlightthickness=1)
