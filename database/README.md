@@ -30,7 +30,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES
 ON grandstay_demo_v24.* TO 'grandstay_app'@'127.0.0.1';
 ```
 
-Nếu `.env` chỉ dùng `DATABASE_URL` cũ, đổi phần tên database trong URL thay cho `MYSQL_DATABASE`; không công khai URL hoặc mật khẩu. Sau đó chạy `python main.py`. Không chạy `scripts/seed.py`, `seed_demo.py`, `reset_database.py` hoặc các script nạp ảnh để khởi tạo thêm: dữ liệu đã có đầy đủ. Các script cũ có thể giữ để tham khảo/khôi phục, nhưng không còn là quy trình cài đặt chuẩn.
+Nếu `.env` chỉ dùng `DATABASE_URL` cũ, đổi phần tên database trong URL thay cho `MYSQL_DATABASE`; không công khai URL hoặc mật khẩu. Sau đó chạy `python main.py`. Bộ SQL này là nguồn dữ liệu mẫu chính thức duy nhất. Không cần khởi tạo thêm tài khoản, phòng hoặc hình ảnh. Các script khởi tạo dữ liệu cũ đã được loại khỏi cấu trúc V25. Giữ thư mục ảnh phòng `assets/rooms/grandstay-demo/`.
+
+Nếu đã có MySQL và `.env` đang chạy ổn định, bạn có thể giữ nguyên database cũ; chỉ chuyển sang bộ demo nếu muốn. Để tạo tài khoản MySQL riêng, xem các câu lệnh mẫu trong `scripts/mysql_create.sql` và thay mật khẩu trước khi thực thi.
 
 ## Lưu ý an toàn
 

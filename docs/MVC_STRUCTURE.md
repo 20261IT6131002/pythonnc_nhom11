@@ -1,72 +1,72 @@
-# GrandStay — Cấu trúc MVC sau khi chia module
+# Kiến trúc MVC — GrandStay V25
 
-Mục tiêu: giữ nguyên giao diện Tkinter, các thao tác nghiệp vụ và database, đồng thời tránh
-việc nhiều thành viên cùng sửa một file View/Controller quá lớn.
+V25 giữ nguyên package `hotel` và mã nguồn nghiệp vụ V24. Ứng dụng desktop có cửa sổ chính và các frame/hộp thoại theo vai trò. Các lớp Mixin giúp chia màn hình và controller thành module nhỏ.
 
-## 1. View — `hotel/views/`
+## 1. Luồng kiến trúc
 
-| Đường dẫn | Phần việc | Không nên chứa |
-| --- | --- | --- |
-| `desktop.py` | Tạo cửa sổ chính, chuyển giữa Guest, Login, Staff | SQL, nghiệp vụ đặt phòng |
-| `pages.py` | Cấu hình trang, tiêu đề, cột bảng | Truy vấn database |
-| `auth/login_view.py` | Form đăng nhập nhân viên | Xác minh mật khẩu trực tiếp |
-| `customer/dashboard.py` | Bố cục chung và thanh menu khách | Quy tắc đặt phòng |
-| `customer/home.py`, `rooms.py`, `lookup.py`, `services.py`, `chat.py` | Các trang khách, popup tư vấn | SQLAlchemy |
-| `staff.py` | Khung chung Admin/Lễ tân, điều phối trang | Quy tắc nghiệp vụ |
-| `receptionist/dashboard.py` | Thẻ thống kê, bảng đặt phòng gần đây | Truy vấn trực tiếp |
-| `admin/dashboard.py` | Bộ lọc và bảng báo cáo doanh thu | Tính toán SQL |
-| `screens/rooms.py` | Form phòng/loại phòng | Ghi ORM trực tiếp |
-| `screens/bookings.py` | Form đặt, nhận/trả và lịch phòng | Trạng thái ghi DB trực tiếp |
-| `screens/customers.py`, `services.py` | Form hồ sơ khách, danh mục dịch vụ | Lệnh SQL |
-| `screens/billing.py`, `admin.py`, `chat.py` | Thanh toán/PDF, nhân viên, chat | Xử lý MySQL trực tiếp |
-| `components/sidebar.py`, `theme.py`, `widget_helpers.py` | Thanh menu, token giao diện, dialog/tree tái sử dụng | Logic doanh thu, đặt phòng |
+```mermaid
+flowchart TD
+    A[View: Tkinter / CustomTkinter] --> B[DesktopController]
+    B --> C[Controller theo nghiệp vụ]
+    C --> D[Service]
+    C --> E[Repository]
+    D --> F[SQLAlchemy Model / Session]
+    E --> F
+    F --> G[(MySQL)]
+    D --> H[Gemini / SMTP / VNPay]
+```
 
-Các màn hình nghiệp vụ được viết dưới dạng *Mixin* (`RoomsScreenMixin`,
-`BookingsScreenMixin`...). `StaffView` kết hợp những Mixin này để các lệnh gọi
-`self._book()`, `self._payment()`... vẫn hoạt động như trước. Tương tự,
-`GuestView` kết hợp các Mixin khách hàng. Đây là chia lớp theo thành phần của
-Tkinter, **không tạo nhiều `Tk()`**.
+View hiển thị và nhận sự kiện; Controller điều phối và kiểm tra quyền; Service xử lý quy tắc nghiệp vụ; Repository tập trung truy vấn; Model định nghĩa bảng và quan hệ. Kết quả được trả về View. Không đặt khóa API, mật khẩu hoặc logic xác nhận giao dịch vào giao diện.
 
-## 2. Controller — `hotel/controllers/`
+## 2. View — `hotel/views/`
 
-| Module | Chức năng |
-| --- | --- |
-| `desktop_controller.py` | `DesktopController` là facade duy nhất cho View |
-| `base.py` | Quản lý session, xác thực lại quyền, lấy bản ghi |
-| `auth_controller.py` | Đăng nhập, đăng xuất |
-| `catalog_controller.py` | Danh sách bảng, dữ liệu công khai, tổng quan |
-| `rooms_controller.py` | Loại phòng, phòng, phòng khả dụng |
-| `bookings_controller.py` | Đặt phòng, tra cứu, đổi trạng thái, lịch phòng |
-| `customers_controller.py` | Cập nhật hồ sơ khách |
-| `services_controller.py` | Dịch vụ và phát sinh dịch vụ |
-| `billing_controller.py` | Hóa đơn, thanh toán, doanh thu, PDF |
-| `admin_controller.py` | Tài khoản nhân viên, kích hoạt/khóa |
-| `chat_controller.py` | Điều phối chatbot quy tắc |
+| Module | Trách nhiệm |
+|---|---|
+| `desktop.py`, `staff.py`, `pages.py` | Cửa sổ, khung nhân viên, điều hướng |
+| `auth/login_view.py` | Đăng nhập, đăng ký, OTP/khôi phục mật khẩu |
+| `customer/` | Trang chủ, phòng, đặt phòng, dịch vụ, tài khoản, hóa đơn, chatbot |
+| `admin/` | Dashboard, workspace quản trị, cài đặt, thông báo |
+| `receptionist/task_workspace.py` | Hàng đợi nhận/trả phòng, dịch vụ và tác nghiệp |
+| `receptionist/walkin_wizard.py`, `room_board.py` | Đặt tại quầy, sơ đồ phòng |
+| `screens/` | Các màn hình nghiệp vụ dùng trong khung nhân viên |
+| `components/` | Thành phần giao diện tái sử dụng, thanh toán, hình ảnh, bảng |
+| `theme.py`, `widgets.py`, `guest.py` | Import tương thích; giữ để không phá mã cũ |
 
-Luồng ví dụ: `screens/bookings.py` (nút Đặt phòng) →
-`DesktopController.book()` (triển khai tại `bookings_controller.py`) →
-`services/business.py` (kiểm tra ngày, chồng lịch, tạo đơn) →
-`models/bookings.py` / MySQL.
+## 3. Controller — `hotel/controllers/`
 
-## 3. Model và tầng truy cập dữ liệu
+| Module | Trách nhiệm |
+|---|---|
+| `desktop_controller.py`, `base.py` | Facade, session, kiểm tra quyền |
+| `auth_controller.py`, `admin_controller.py` | Tài khoản và quản trị |
+| `rooms_controller.py`, `room_presentation.py` | Phòng, ảnh, dữ liệu trình bày |
+| `bookings_controller.py`, `customers_controller.py` | Đơn phòng, lưu trú và hồ sơ khách |
+| `services_controller.py` | Danh mục, yêu cầu, giỏ dịch vụ và thanh toán |
+| `billing_controller.py`, `catalog_controller.py` | Hóa đơn, báo cáo, danh sách dữ liệu |
+| `chat_controller.py`, `notifications_controller.py` | Trợ lý AI và thông báo |
 
-`hotel/models/database.py` quản lý SQLAlchemy Engine/Session. Các bảng được
-phân theo nhóm: `users.py`, `rooms.py`, `customers.py`, `bookings.py`,
-`services.py`, `billing.py`, `audit.py`. `entities.py` chỉ tập hợp import cho
-những phần code cũ; **không được khai báo lại các bảng** trong file này.
+## 4. Service, Repository và Model
 
-`hotel/repositories/catalog.py` giữ các truy vấn đọc ORM tập trung.
-`hotel/services/` giữ quy tắc đặt phòng, thanh toán, thay đổi dữ liệu và tạo PDF.
-Đây là các tầng hỗ trợ Model; không chứa Widget Tkinter.
+| Nhóm module | Trách nhiệm |
+|---|---|
+| `services/business.py`, `booking_payment.py`, `frontdesk.py`, `stays.py` | Lịch phòng, tiền phòng, nhận/trả phòng |
+| `services/service_orders.py`, `service_payment.py`, `service_presentation.py` | Yêu cầu, thanh toán, album dịch vụ |
+| `services/operations_p1.py` | Dọn phòng, hạn thanh toán dịch vụ |
+| `services/finance.py`, `finance_mailer.py`, `pdf_service.py`, `report_excel.py` | Dòng tiền, chứng từ, báo cáo |
+| `services/auth.py`, `security.py`, `email_otp.py`, `mailer.py` | Xác thực, hash mật khẩu, OTP, email |
+| `services/chatbot_engine.py`, `gemini_client.py`, `admin_intents.py`, `admin_reports.py` | Xử lý ngôn ngữ và dữ liệu nghiệp vụ |
+| `services/vnpay.py`, `notifications.py` | Xác minh callback và thông báo |
+| `repositories/` | Truy vấn danh mục, khách hàng, dịch vụ |
+| `models/` | ORM theo nhóm tài khoản, phòng, đặt phòng, lưu trú, dịch vụ, tài chính, chatbot, thông báo |
+| `models/database.py`, `models/entities.py` | Engine/Session, tập hợp model tương thích |
 
-## 4. Hướng dẫn làm việc nhóm
+Ví dụ: Khách bấm thanh toán → View thanh toán → Controller → `booking_payment.py` và `vnpay.py` → kiểm tra giao dịch → cập nhật booking và tiền phòng trong MySQL. Không chuyển trạng thái thành công chỉ dựa trên thao tác bấm nút.
 
-1. Khi làm tính năng mới, viết giao diện vào đúng `views/screens/` hoặc `views/customer/`.
-2. Thêm phương thức điều phối vào `controllers/*_controller.py` tương ứng.
-3. Thêm quy tắc dữ liệu trong `services/`, câu truy vấn đọc trong `repositories/`.
-4. Chỉ sửa `models/` khi thực sự thay đổi schema; cân nhắc migration nếu database đã có dữ liệu.
-5. Kiểm tra bằng `python -m pytest -q` và chạy `python main.py` trên Windows có Tkinter và MySQL.
+## 5. Khởi động và dữ liệu
 
-Ghi chú: tên package tiếp tục là **`hotel`** thay vì đổi sang **`app`** để không
-phá vỡ các import hiện tại. Các tên module trong cây View đề xuất đã được giữ
-tương đương bên dưới `hotel/views/`.
+`main.py` kiểm tra kết nối, chạy migration bổ sung hiện có, tạo bảng thiếu, khởi tạo dữ liệu nền và worker thông báo. Công cụ `database/import_demo.py` là bước riêng, chỉ nhập vào schema demo mới/rỗng. `.env` trên từng máy xác định database thật sự sử dụng; không lưu thông tin kết nối thật trong Git.
+
+Không xóa bảng lịch sử chỉ vì không còn màn hình tương ứng. Ví dụ `refunds`, `promotions`, `booking_promotions` và `booking_deposits` vẫn thuộc schema tương thích.
+
+## 6. Làm việc nhóm
+
+Thay đổi View trong module đúng vai trò; thay đổi nghiệp vụ ở Service/Controller; thêm migration khi đổi schema. Chạy pytest và kiểm thử Windows/MySQL riêng trước khi merge. Không dùng database thật cho test. Xem [luồng nghiệp vụ](BUSINESS_WORKFLOWS.md) và [tài chính](FINANCE_REPORTS.md).

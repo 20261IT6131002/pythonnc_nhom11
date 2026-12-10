@@ -1,33 +1,24 @@
-.env
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-output/
-
-.n5_backups/
-backup_*/
-.venv/
-.env
-__pycache__/
-*.pyc
-.pytest_cache/
-
-# Local backups
-backup_*/
-backup-*/
-
-# Python
-.venv/
-venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-
-# Secrets
+# Local configuration / secrets
 .env
 .env.*
 !.env.example
 
-# Temporary files
+# Python and tests
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local exports, logs and backups
+output/
 *.log
+.n5_backups/
+backup_*/
+backup-*/
+GrandStay_DB_Backup/
+*.sql
+!database/grandstay_demo_v24.sql
+!scripts/mysql_create.sql
