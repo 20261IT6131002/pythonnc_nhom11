@@ -1,0 +1,470 @@
+{
+  "version": "V24",
+  "snapshot_date": "2026-12-10",
+  "sha256": "f620d918232f69bb7e69b2a22690e06e007042829cc0227668ecc694ab60f73e",
+  "tables": {
+    "amenities": 12,
+    "audit_logs": 0,
+    "booking_cancellations": 2,
+    "booking_deposits": 64,
+    "booking_fees": 0,
+    "booking_guests": 66,
+    "booking_nights": 173,
+    "booking_payment_requests": 18,
+    "booking_promotions": 0,
+    "booking_rooms": 67,
+    "bookings": 66,
+    "chat_messages": 0,
+    "chat_sessions": 0,
+    "chat_tool_calls": 0,
+    "customer_link_requests": 0,
+    "customer_profiles": 24,
+    "customers": 24,
+    "email_otps": 0,
+    "email_queue": 0,
+    "employees": 3,
+    "gateway_receipts": 0,
+    "hotel_services": 12,
+    "invoice_customer_snapshots": 46,
+    "invoices": 46,
+    "notification_reads": 0,
+    "notifications": 30,
+    "payments": 33,
+    "promotions": 0,
+    "refunds": 0,
+    "roles": 3,
+    "room_images": 6,
+    "room_presentations": 24,
+    "room_rates": 0,
+    "room_turnovers": 0,
+    "room_type_amenities": 21,
+    "room_types": 3,
+    "rooms": 24,
+    "service_categories": 6,
+    "service_category_assignments": 12,
+    "service_deadlines": 0,
+    "service_details": 12,
+    "service_orders": 89,
+    "service_payments": 0,
+    "service_photos": 24,
+    "service_presentations": 12,
+    "service_usages": 84,
+    "stay_rooms": 54,
+    "stays": 54,
+    "system_settings": 10,
+    "user_roles": 11,
+    "users": 11
+  },
+  "foreign_keys": {
+    "amenities": [],
+    "audit_logs": [
+      [
+        "actor_id",
+        "users",
+        "id"
+      ]
+    ],
+    "booking_cancellations": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ]
+    ],
+    "booking_deposits": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "recorded_by",
+        "users",
+        "id"
+      ]
+    ],
+    "booking_fees": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ]
+    ],
+    "booking_guests": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ]
+    ],
+    "booking_nights": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ]
+    ],
+    "booking_payment_requests": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "verified_by",
+        "users",
+        "id"
+      ],
+      [
+        "deposit_id",
+        "booking_deposits",
+        "id"
+      ]
+    ],
+    "booking_promotions": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "promotion_id",
+        "promotions",
+        "id"
+      ],
+      [
+        "applied_by",
+        "users",
+        "id"
+      ]
+    ],
+    "booking_rooms": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "room_id",
+        "rooms",
+        "id"
+      ]
+    ],
+    "bookings": [
+      [
+        "customer_id",
+        "customers",
+        "id"
+      ],
+      [
+        "room_id",
+        "rooms",
+        "id"
+      ]
+    ],
+    "chat_messages": [
+      [
+        "session_id",
+        "chat_sessions",
+        "id"
+      ]
+    ],
+    "chat_sessions": [
+      [
+        "user_id",
+        "users",
+        "id"
+      ]
+    ],
+    "chat_tool_calls": [
+      [
+        "session_id",
+        "chat_sessions",
+        "id"
+      ]
+    ],
+    "customer_link_requests": [
+      [
+        "user_id",
+        "users",
+        "id"
+      ],
+      [
+        "customer_id",
+        "customers",
+        "id"
+      ],
+      [
+        "reviewed_by",
+        "users",
+        "id"
+      ]
+    ],
+    "customer_profiles": [
+      [
+        "customer_id",
+        "customers",
+        "id"
+      ]
+    ],
+    "customers": [],
+    "email_otps": [],
+    "email_queue": [],
+    "employees": [
+      [
+        "user_id",
+        "users",
+        "id"
+      ]
+    ],
+    "gateway_receipts": [],
+    "hotel_services": [],
+    "invoice_customer_snapshots": [
+      [
+        "invoice_id",
+        "invoices",
+        "id"
+      ]
+    ],
+    "invoices": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ]
+    ],
+    "notification_reads": [
+      [
+        "notification_id",
+        "notifications",
+        "id"
+      ],
+      [
+        "user_id",
+        "users",
+        "id"
+      ]
+    ],
+    "notifications": [
+      [
+        "user_id",
+        "users",
+        "id"
+      ]
+    ],
+    "payments": [
+      [
+        "invoice_id",
+        "invoices",
+        "id"
+      ],
+      [
+        "recorded_by",
+        "users",
+        "id"
+      ]
+    ],
+    "promotions": [],
+    "refunds": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "invoice_id",
+        "invoices",
+        "id"
+      ],
+      [
+        "deposit_id",
+        "booking_deposits",
+        "id"
+      ],
+      [
+        "recorded_by",
+        "users",
+        "id"
+      ]
+    ],
+    "roles": [],
+    "room_images": [
+      [
+        "room_type_id",
+        "room_types",
+        "id"
+      ]
+    ],
+    "room_presentations": [
+      [
+        "room_id",
+        "rooms",
+        "id"
+      ]
+    ],
+    "room_rates": [
+      [
+        "room_type_id",
+        "room_types",
+        "id"
+      ]
+    ],
+    "room_turnovers": [
+      [
+        "room_id",
+        "rooms",
+        "id"
+      ]
+    ],
+    "room_type_amenities": [
+      [
+        "room_type_id",
+        "room_types",
+        "id"
+      ],
+      [
+        "amenity_id",
+        "amenities",
+        "id"
+      ]
+    ],
+    "room_types": [],
+    "rooms": [
+      [
+        "room_type_id",
+        "room_types",
+        "id"
+      ]
+    ],
+    "service_categories": [],
+    "service_category_assignments": [
+      [
+        "service_id",
+        "hotel_services",
+        "id"
+      ],
+      [
+        "category_id",
+        "service_categories",
+        "id"
+      ]
+    ],
+    "service_deadlines": [
+      [
+        "order_id",
+        "service_orders",
+        "id"
+      ]
+    ],
+    "service_details": [
+      [
+        "service_id",
+        "hotel_services",
+        "id"
+      ]
+    ],
+    "service_orders": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "service_id",
+        "hotel_services",
+        "id"
+      ],
+      [
+        "requested_by",
+        "users",
+        "id"
+      ],
+      [
+        "confirmed_by",
+        "users",
+        "id"
+      ],
+      [
+        "usage_id",
+        "service_usages",
+        "id"
+      ]
+    ],
+    "service_payments": [
+      [
+        "order_id",
+        "service_orders",
+        "id"
+      ],
+      [
+        "recorded_by",
+        "users",
+        "id"
+      ],
+      [
+        "invoice_payment_id",
+        "payments",
+        "id"
+      ]
+    ],
+    "service_photos": [
+      [
+        "service_id",
+        "hotel_services",
+        "id"
+      ]
+    ],
+    "service_presentations": [
+      [
+        "service_id",
+        "hotel_services",
+        "id"
+      ]
+    ],
+    "service_usages": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ],
+      [
+        "service_id",
+        "hotel_services",
+        "id"
+      ]
+    ],
+    "stay_rooms": [
+      [
+        "stay_id",
+        "stays",
+        "id"
+      ],
+      [
+        "room_id",
+        "rooms",
+        "id"
+      ]
+    ],
+    "stays": [
+      [
+        "booking_id",
+        "bookings",
+        "id"
+      ]
+    ],
+    "system_settings": [],
+    "user_roles": [
+      [
+        "user_id",
+        "users",
+        "id"
+      ],
+      [
+        "role_id",
+        "roles",
+        "id"
+      ]
+    ],
+    "users": []
+  }
+}
