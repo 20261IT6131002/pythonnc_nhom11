@@ -5,14 +5,14 @@ from tkinter import ttk, filedialog
 import webbrowser
 from hotel.views.components.widget_helpers import error
 
-NAVY = '#18354e'
+NAVY = '#4e2221'
 WHITE = '#ffffff'
-MUTED = '#526b80'
+MUTED = '#805b5a'
 GREEN = '#147b55'
 WARN = '#b45532'
 
 
-def show_booking_payment(parent, controller, code, on_verified=None):
+def show_booking_payment(parent, controller, code, on_verified=None, *, checkout=False):
     from hotel.services.vnpay import VNPayCallbackServer
 
     data = controller.booking_payment_status(code)
@@ -20,54 +20,83 @@ def show_booking_payment(parent, controller, code, on_verified=None):
     dlg.title('GrandStay · Thanh toán đặt phòng VNPay')
     dlg.transient(parent.winfo_toplevel())
     dlg.configure(bg=WHITE)
-    dlg.geometry('570x640')
-    dlg.minsize(510, 580)
+    if checkout:
+        w=min(1040, dlg.winfo_screenwidth()-60); h=min(660, dlg.winfo_screenheight()-90)
+        dlg.geometry(f'{w}x{h}+{(dlg.winfo_screenwidth()-w)//2}+{max(0,(dlg.winfo_screenheight()-h)//2-20)}')
+        dlg.minsize(min(760,w),min(480,h))
+    else:
+        dlg.geometry('570x640')
+        dlg.minsize(510, 580)
 
     header = tk.Frame(dlg, bg=NAVY, padx=22, pady=16)
     header.pack(fill='x')
     tk.Label(header, text='THANH TOÁN ĐẶT PHÒNG · VNPAY', bg=NAVY, fg=WHITE, font=('Segoe UI', 15, 'bold')).pack(anchor='w')
     tk.Label(header, text='GrandStay · Thanh toán trực tuyến qua cổng VNPay (tự động xác nhận)',
-             bg=NAVY, fg='#d7e3ee', font=('Segoe UI', 10)).pack(anchor='w')
+             bg=NAVY, fg='#eee6e3', font=('Segoe UI', 10)).pack(anchor='w')
 
-    body = tk.Frame(dlg, bg=WHITE, padx=24, pady=14)
-    body.pack(fill='both', expand=True)
+    if checkout:
+        from hotel.views.customer.booking_flow import steps, card, heading, line
+        from hotel.views.customer.theme import BACKGROUND
+        outer=tk.Frame(dlg,bg=BACKGROUND);outer.pack(fill='both',expand=True)
+        canvas=tk.Canvas(outer,bg=BACKGROUND,bd=0,highlightthickness=0,yscrollincrement=1)
+        scroll=ttk.Scrollbar(outer,orient='vertical',command=canvas.yview);scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True);canvas.configure(yscrollcommand=scroll.set)
+        panel=tk.Frame(canvas,bg=BACKGROUND,padx=24,pady=18);win=canvas.create_window(0,0,window=panel,anchor='nw')
+        panel.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+        def wheel(e):
+            delta=-60 if getattr(e,'num',None)==4 else 60 if getattr(e,'num',None)==5 else -int(e.delta/2)
+            canvas.yview_scroll(delta,'units')
+        for event in ('<MouseWheel>','<Button-4>','<Button-5>'):dlg.bind(event,wheel,add='+')
+        steps(panel,3);heading(panel,'Thanh toán đơn đặt phòng',BACKGROUND,25)
+        tk.Label(panel,text='Đơn chỉ được xác nhận sau khi hệ thống xác minh thanh toán.',bg=BACKGROUND,fg=MUTED,font=('Segoe UI',10),anchor='w').pack(fill='x',pady=(0,14))
+        columns=tk.Frame(panel,bg=BACKGROUND);columns.pack(fill='x');columns.columnconfigure(0,weight=3,uniform='pay');columns.columnconfigure(1,weight=2,uniform='pay')
+        body=card(columns);body.grid(row=0,column=0,sticky='new',padx=(0,12));summary=card(columns);summary.grid(row=0,column=1,sticky='new')
+        heading(body,'Phương thức thanh toán',size=17);line(body)
+        heading(summary,'Chi tiết thanh toán',size=17);line(summary)
+    else:
+        body = tk.Frame(dlg, bg=WHITE, padx=24, pady=14)
+        body.pack(fill='both', expand=True)
+        summary=body
 
-    def label(text, bold=False, color=NAVY):
-        w = tk.Label(body, text=text, bg=WHITE, fg=color,
+    def label(text, bold=False, color=NAVY, target=None):
+        w = tk.Label(target if target is not None else body, text=text, bg=WHITE, fg=color,
                      font=('Segoe UI', 11, 'bold' if bold else 'normal'),
-                     justify='left', wraplength=500)
+                     justify='left', wraplength=(280 if checkout and target is summary else 390 if checkout else 500))
         w.pack(anchor='w', pady=3)
         return w
 
-    label(f"Mã tham chiếu: {code} · Phòng {data['room']}", True)
-    label(f"{data['checkin']} → {data['checkout']} · {data['guests']} khách")
+    label(f"Mã tham chiếu: {code} · Phòng {data['room']}", True, target=summary)
+    label(f"{data['checkin']} → {data['checkout']} · {data['guests']} khách", target=summary)
 
     def fmt(value):
         return f'{Decimal(value):,.0f} VND'
 
-    label('Tiền phòng: ' + fmt(data['room_amount']))
-    label('Giảm giá: ' + fmt(data['discount']))
-    label('Số tiền cần thanh toán: ' + fmt(data['amount']), True, GREEN)
+    label('Tiền phòng: ' + fmt(data['room_amount']), target=summary)
+    label('Giảm giá: ' + fmt(data['discount']), target=summary)
+    label('Số tiền cần thanh toán: ' + fmt(data['amount']), True, GREEN, target=summary)
 
     if data['state'] == 'verified':
         label('Tiền phòng hiện tại: ' + fmt(data.get('current_total', data['amount'])))
         label('Đã thu: ' + fmt(data.get('net_paid', '0')) + ' · Còn thiếu: ' + fmt(data.get('balance_due', '0')))
         label('Tiền thừa (nếu có): ' + fmt(data.get('excess', '0')))
 
+    if checkout:
+        tk.Label(body,text='VNPay · Thanh toán trực tuyến',bg='#faf6f3',fg=NAVY,font=('Segoe UI',12,'bold'),padx=12,pady=12,anchor='w').pack(fill='x',pady=(0,12))
     timer = label('', True, WARN)
     status = label('', True)
 
-    info_box = tk.Frame(body, bg='#f4f7fa', padx=14, pady=12, highlightbackground='#dce4ec', highlightthickness=1)
+    info_box = tk.Frame(body, bg='#f4f7fa', padx=14, pady=12, highlightbackground='#ece6e5', highlightthickness=1)
     info_box.pack(fill='x', pady=8)
     info_text = tk.Label(
         info_box,
         text='• Hệ thống chỉ nhận thanh toán trực tuyến qua cổng VNPay (không thanh toán trực tiếp tại quầy).\n'
              '• Nhấn nút bên dưới để mở trình duyệt đến VNPay Sandbox; sau khi hoàn tất, đơn sẽ tự động xác nhận.',
-        bg='#f4f7fa', fg=MUTED, font=('Segoe UI', 9), justify='left', wraplength=480,
+        bg='#f4f7fa', fg=MUTED, font=('Segoe UI', 9), justify='left', wraplength=365 if checkout else 480,
     )
     info_text.pack(anchor='w')
 
     callback_server = None
+    poll_job = None
 
     def stop_server():
         nonlocal callback_server
@@ -82,7 +111,13 @@ def show_booking_payment(parent, controller, code, on_verified=None):
             dlg.destroy()
 
     dlg.protocol('WM_DELETE_WINDOW', close_dialog)
-    dlg.bind('<Destroy>', lambda e: stop_server() if e.widget is dlg else None)
+    def on_destroy(event):
+        if event.widget is dlg:
+            if poll_job is not None:
+                try: dlg.after_cancel(poll_job)
+                except tk.TclError: pass
+            stop_server()
+    dlg.bind('<Destroy>', on_destroy)
 
     def handle_vnpay_return(params):
         res = controller.complete_vnpay_payment(code, params)
@@ -113,14 +148,16 @@ def show_booking_payment(parent, controller, code, on_verified=None):
     actions.pack(fill='x', pady=8)
     btn = tk.Button(actions, text='Thanh toán qua VNPay →', command=pay_vnpay,
                     bg=NAVY, fg=WHITE, bd=0, padx=16, pady=9, font=('Segoe UI', 10, 'bold'), cursor='hand2')
-    btn.pack(side='left')
+    btn.pack(fill='x',pady=(0,8)) if checkout else btn.pack(side='left')
 
     def copy_code():
         dlg.clipboard_clear()
         dlg.clipboard_append(code)
 
-    ttk.Button(actions, text='Sao chép mã', command=copy_code).pack(side='left', padx=8)
-    ttk.Button(actions, text='Đóng', command=close_dialog).pack(side='right')
+    secondary = tk.Frame(actions,bg=WHITE) if checkout else actions
+    if checkout: secondary.pack(fill='x')
+    ttk.Button(secondary, text='Sao chép mã', command=copy_code).pack(side='left', padx=8)
+    ttk.Button(secondary, text='Về lịch sử đặt phòng' if checkout else 'Đóng', command=close_dialog).pack(side='right')
 
     def receipt():
         path = filedialog.asksaveasfilename(parent=dlg, defaultextension='.pdf',
@@ -178,19 +215,23 @@ def show_booking_payment(parent, controller, code, on_verified=None):
         return st
 
     def poll():
+        nonlocal poll_job
+        poll_job = None
         if not dlg.winfo_exists():
             return
         try:
             st = apply(controller.booking_payment_status(code))
             if st not in ('verified', 'cancelled', 'late_refunded'):
-                dlg.after(1000, poll)
+                poll_job = dlg.after(1000, poll)
         except Exception as exc:
             status.config(text='Không thể kiểm tra trạng thái: ' + str(exc))
             btn.config(state='disabled')
-            dlg.after(3000, poll)
+            poll_job = dlg.after(3000, poll)
 
     apply(data)
     if data['state'] not in ('verified', 'expired', 'cancelled'):
-        dlg.after(1000, poll)
+        poll_job = dlg.after(1000, poll)
     dlg.lift()
+    if checkout:
+        dlg.grab_set()
     return dlg

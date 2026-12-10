@@ -2,23 +2,23 @@
 import tkinter as tk
 from hotel.views import operations_theme as ops
 
-COLORS=['#285d83','#72aa94','#a5aebd','#bb9563','#7e8cba','#bf7780']
-STAFF_COLORS = (ops.ACCENT, '#45a28c', '#7cb1d6', '#b17f35', '#7867a2', '#b75572')
+COLORS=['#833937','#72aa94','#bdb1ae','#bb9563','#ba9a91','#bf7780']
+STAFF_COLORS = (ops.ACCENT, '#45a28c', '#ab716f', '#b17f35', '#a27271', '#b75572')
 
 
 class ReportChart(tk.Canvas):
     def __init__(self,parent,data,width=640):
         staff = ops.is_staff_theme(parent)
         self._colors = STAFF_COLORS if staff else COLORS
-        self._ink = ops.NAVY if staff else '#18354e'
-        self._muted = ops.MUTED if staff else '#71859a'
-        self._axis = ops.EDGE if staff else '#c6d2df'
+        self._ink = ops.NAVY if staff else '#4e2221'
+        self._muted = ops.MUTED if staff else '#9a847e'
+        self._axis = ops.EDGE if staff else '#dfd6d3'
         self._negative = ops.DANGER if staff else '#bf7780'
         self.data=data
         n=len(data['labels'])
         h=240 if data['kind'] in ('donut','line') else max(160,90+34*n)
         super().__init__(parent,width=width,height=h,bg='white',highlightthickness=1,
-                         highlightbackground=ops.EDGE if staff else '#dce4ec')
+                         highlightbackground=ops.EDGE if staff else '#ece6e5')
         self.bind('<Configure>',self.draw)
         self._draw_job=self.after_idle(self._initial_draw)
 
@@ -71,12 +71,12 @@ class ReportChart(tk.Canvas):
         else:
             left=min(155,w*.31);right=w-116;lo=min(0,min(v));hi=max(0,max(v));span=hi-lo or 1
             def xx(x):return left+(x-lo)/span*max(20,right-left)
-            zero=xx(0);self.create_line(zero,64,zero,h-16,fill='#b6c4d0')
+            zero=xx(0);self.create_line(zero,64,zero,h-16,fill='#d0c3c0')
             for i,(name,x,value) in enumerate(zip(labels,v,display)):
                 y=76+34*i
                 self.create_text(14,y,text=name if len(name)<=20 else name[:19]+'…',anchor='w',font=('Segoe UI',9),fill=self._ink)
                 if x:self.create_rectangle(min(zero,xx(x)),y-8,max(zero,xx(x)),y+8,fill=self._negative if x<0 else colors[i%len(colors)],outline='')
-                else:self.create_oval(zero-2,y-2,zero+2,y+2,fill='#9aaebf',outline='')
+                else:self.create_oval(zero-2,y-2,zero+2,y+2,fill='#bfada8',outline='')
                 self.create_text(w-10,y,text=value+(' '+unit if unit and unit!='đ' else ''),anchor='e',font=('Segoe UI',9,'bold'),fill=self._ink)
 
     def _tip(self,text):

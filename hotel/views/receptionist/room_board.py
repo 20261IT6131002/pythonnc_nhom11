@@ -38,6 +38,8 @@ def room_board(view):
     content=tk.Frame(canvas,bg=BACKGROUND);win=canvas.create_window(0,0,window=content,anchor='nw')
     content.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
     canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+    from hotel.views.components.wheel import attach_wheel
+    attach_wheel(canvas)
     def open_room(room):
         if room.get('booking_code'):
             row=next((r for r in view.c.table('bookings') if r['code']==room['booking_code']),None)

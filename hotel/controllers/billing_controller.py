@@ -375,6 +375,7 @@ class BillingControllerMixin:
                 paid = max(Decimal('0'), inv.total_amount - due)
                 result.append({
                     'id': inv.id,
+                    'created_at': hotel_local_time(inv.created_at).strftime('%Y-%m-%d %H:%M'),
                     'code': b.code,
                     'room': business.assigned_room_numbers(b),
                     'checkin': str(b.checkin_date),
@@ -386,6 +387,79 @@ class BillingControllerMixin:
                     'status': 'Đã thanh toán đủ' if due == 0 else f'Còn thiếu {vnd(due)}',
                 })
             return result
+
+    def _customer_invoice(self, db, invoice_id):
+        user = self._require_user(db)
+        if user.role != 'customer':
+            raise PermissionError('Chức năng chỉ dành cho khách hàng.')
+        inv = db.scalar(select(Invoice).join(Booking, Invoice.booking_id == Booking.id)
+            .join(Customer, Booking.customer_id == Customer.id)
+            .where(Invoice.id == int(invoice_id), Customer.user_id == user.id))
+        if inv is None:
+            raise PermissionError('Không tìm thấy hóa đơn thuộc tài khoản của bạn.')
+        return inv
+
+    def own_invoice_detail(self, invoice_id):
+        """Read-only, customer-scoped invoice and original recorded charges."""
+        with self._session() as db:
+            inv = self._customer_invoice(db, invoice_id)
+            b = inv.booking
+            customer = db.get(InvoiceCustomerSnapshot, inv.id) or b.customer
+            fees = business.stay_fees(db, b)
+            fee_total = sum((f.amount for f in fees), Decimal('0'))
+            # Invoice.room_amount already includes stay fees: never add them twice.
+            room_base = inv.room_amount - fee_total
+            rows = [{'name': u.service.name, 'quantity': u.quantity,
+                     'unit_price': vnd(u.unit_price), 'amount': vnd(u.unit_price * u.quantity)}
+                    for u in b.usages]
+            net_paid = finance.booking_net_paid(b)
+            due = business.invoice_due(inv)
+            return {'id': inv.id, 'code': b.code, 'room': business.assigned_room_numbers(b),
+                    'customer': customer.full_name, 'email': customer.email, 'phone': customer.phone,
+                    'created_at': hotel_local_time(inv.created_at).strftime('%Y-%m-%d %H:%M'),
+                    'checkin': str(b.checkin_date), 'checkout': str(b.checkout_date),
+                    'nights': (b.checkout_date - b.checkin_date).days,
+                    'room_amount': vnd(inv.room_amount), 'base_room': vnd(room_base),
+                    'fees': [{'kind': f.kind, 'amount': vnd(f.amount)} for f in fees],
+                    'services': rows, 'services_amount': vnd(inv.services_amount),
+                    'discount': vnd(inv.discount_amount), 'total': vnd(inv.total_amount),
+                    'paid': vnd(max(Decimal('0'), inv.total_amount - due)),
+                    'net_paid': vnd(net_paid), 'due': vnd(due), 'is_paid': due == 0,
+                    'deposit_total': vnd(sum((d.amount for d in b.deposits if d.status in ('paid','applied','refunded','forfeited')), Decimal('0'))),
+                    'payment_total': vnd(sum((p.amount for p in inv.payments), Decimal('0'))),
+                    'refund_total': vnd(sum((r.amount for r in b.refunds if r.status == 'completed'), Decimal('0')))}
+
+    def own_transactions(self):
+        """Actual deposits, payments, refunds and outstanding online requests. No writes."""
+        from hotel.models.entities import BookingPaymentRequest
+        from hotel.services import booking_payment
+        with self._session() as db:
+            user = self._require_user(db)
+            if user.role != 'customer':
+                raise PermissionError('Chức năng chỉ dành cho khách hàng.')
+            bookings = db.scalars(select(Booking).join(Customer, Booking.customer_id == Customer.id)
+                                  .where(Customer.user_id == user.id)).all()
+            rows = []
+            for b in bookings:
+                inv_id = b.invoice.id if b.invoice else None
+                request = db.get(BookingPaymentRequest, b.id)
+                def add(kind, rid, amount, method, status, timestamp, reference=''):
+                    rows.append(dict(kind=kind, id=rid, code=b.code, invoice_id=inv_id,
+                        room=business.assigned_room_numbers(b), amount=vnd(amount), method=method,
+                        status=status, reference=reference or '',
+                        date=hotel_local_time(timestamp).strftime('%Y-%m-%d %H:%M') if timestamp else ''))
+                for d in b.deposits:
+                    add('deposit', d.id, d.amount, d.method, d.status, d.created_at, d.reference)
+                if b.invoice:
+                    for p in b.invoice.payments:
+                        add('payment', p.id, p.amount, p.method, 'recorded', p.created_at, p.reference)
+                for r in b.refunds:
+                    add('refund', r.id, r.amount, r.method, r.status, r.created_at)
+                # A verified request with linked receipt is already represented by the deposit.
+                if request and request.deposit_id is None:
+                    add('request', b.id, request.amount, request.method, booking_payment.state(b, request),
+                        request.verified_at or request.submitted_at or b.created_at, request.verified_reference or request.reference)
+            return sorted(rows, key=lambda r: (r['date'], r['id']), reverse=True)
 
     def report(self, start, end):
         d1, d2 = date.fromisoformat(start), date.fromisoformat(end)

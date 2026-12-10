@@ -9,7 +9,7 @@ from hotel.views import operations_theme
 
 
 _CUSTOMER_ROW_BACKGROUNDS = {
-    'alt': '#edf4fb', 'pending': '#fff8e9', 'confirmed': '#eaf7ed', 'checked_in': '#eaf1fc',
+    'alt': '#fbf6f5', 'pending': '#fff8e9', 'confirmed': '#eaf7ed', 'checked_in': '#fcf5f4',
     'checked_out': '#ecf8f0', 'cancelled': '#f9ebed', 'expired': '#f3eeee', 'no_show': '#f9ebed',
 }
 _STAFF_ROW_BACKGROUNDS = {
@@ -80,7 +80,7 @@ def date_entry(parent, variable, width=16, *, min_date=None, on_select=None, fie
         grid.pack()
         if not operations_theme.is_staff_theme(popup):
             style = ttk.Style(popup)
-            style.map('CalendarDay.TButton', foreground=[('disabled', '#a6adb5')],
+            style.map('CalendarDay.TButton', foreground=[('disabled', '#b5adab')],
                       background=[('disabled', '#eef0f3')])
 
         def close():

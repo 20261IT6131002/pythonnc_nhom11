@@ -32,7 +32,7 @@ class SidebarPageButton(tk.Button):
                        bg=ACCENT if selected else WHITE, fg=WHITE if selected else NAVY,
                        activebackground=ACCENT_HOVER if selected else SIDEBAR_HOVER,
                        activeforeground=WHITE if selected else NAVY,
-                       highlightbackground=ACCENT if selected else '#a7c5d7')
+                       highlightbackground=ACCENT if selected else '#d7bfb9')
 
 
 def build_sidebar(view, app, allowed_tabs):
@@ -40,10 +40,10 @@ def build_sidebar(view, app, allowed_tabs):
     if getattr(view, 'admin', False):
         from hotel.views.admin.admin_workspace import build_admin_sidebar
         return build_admin_sidebar(view, app, allowed_tabs)
-    left = tk.Frame(view, bg=SIDEBAR, width=228, highlightbackground=EDGE, highlightthickness=1)
+    left = tk.Frame(view, bg=SIDEBAR, width=224, highlightbackground=EDGE, highlightthickness=1)
     left.pack(side='left', fill='y')
     left.pack_propagate(False)
-    logo = brand(left, tagline='HOTEL & RESORT')
+    logo = brand(left, tagline='LỄ TÂN · GRANDSTAY')
     logo.pack(anchor='w', padx=20, pady=(18, 16))
     tk.Frame(left, bg=EDGE, height=1).pack(fill='x', padx=16, pady=(0, 8))
     buttons = {}
@@ -52,7 +52,7 @@ def build_sidebar(view, app, allowed_tabs):
     footer = tk.Frame(left, bg=SIDEBAR)
     footer.pack(side='bottom', fill='x', pady=(5, 10))
     tk.Frame(footer, bg=EDGE, height=1).pack(fill='x', padx=16, pady=(0, 6))
-    SidebarPageButton(footer, 'Trang khách hàng', app.show_guest).pack(fill='x', padx=10)
+    SidebarPageButton(footer, 'Trang khách hàng', lambda: view._leave_workspace(app.show_guest)).pack(fill='x', padx=10)
 
     viewport = tk.Frame(left, bg=SIDEBAR)
     viewport.pack(fill='both', expand=True)
@@ -99,5 +99,6 @@ def build_sidebar(view, app, allowed_tabs):
         for child in widget.winfo_children():
             bind_wheel(child)
 
-    bind_wheel(canvas)
+    from hotel.views.components.wheel import attach_wheel
+    attach_wheel(canvas)
     return buttons

@@ -17,9 +17,10 @@ class GrandStayApp(tk.Tk):
     def __init__(self, controller):
         super().__init__()
         self.controller = controller
-        self.title('GrandStay Hotel | Nhóm 11 · Tkinter MVC + MySQL')
-        self.geometry('1380x860')
-        self.minsize(1080, 690)
+        self.title('GrandStay Hotel · Modern Luxury')
+        w, h = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f'{min(1380,w-40)}x{min(860,h-85)}')
+        self.minsize(min(1080,w-40), min(650,h-85))
         self.configure(bg=BACKGROUND)
         style = ttk.Style(self)
         if 'clam' in style.theme_names():
@@ -37,17 +38,17 @@ class GrandStayApp(tk.Tk):
         style.configure('Card.TFrame', background=WHITE)
         style.configure('TButton', font=(FONT, 10, 'bold'), padding=(11, 7))
         style.configure('Accent.TButton', background=NAVY, foreground=WHITE, padding=(14, 7))
-        style.map('Accent.TButton', background=[('active', '#27547a')],
+        style.map('Accent.TButton', background=[('active', '#843532')],
                   foreground=[('active', WHITE)])
         style.configure('TEntry', padding=5)
         style.configure('TCombobox', padding=4)
         style.configure('TNotebook.Tab', padding=(12,7), font=(FONT,10,'bold'))
-        style.map('TButton', foreground=[('disabled','#9aa6b1')], background=[('active','#e8eff6')])
+        style.map('TButton', foreground=[('disabled','#b1a5a1')], background=[('active','#f6f1f0')])
         style.configure('Treeview', background=WHITE, fieldbackground=WHITE,
                         foreground=INK, rowheight=35, font=(FONT, 10), borderwidth=0)
-        style.configure('Treeview.Heading', background='#f5f7fa', foreground='#7c8b99',
+        style.configure('Treeview.Heading', background='#f5f7fa', foreground='#998985',
                         font=(FONT, 9, 'bold'), padding=(10, 11))
-        style.map('Treeview', background=[('selected', '#dcecf9')],
+        style.map('Treeview', background=[('selected', '#f9eeec')],
                   foreground=[('selected', NAVY)])
         self.host = tk.Frame(self, bg=WHITE)
         self.host.pack(fill='both', expand=True)
@@ -60,15 +61,45 @@ class GrandStayApp(tk.Tk):
             child.destroy()
         view_type(self.host, self.controller, self, **kwargs).pack(fill='both', expand=True)
 
+    def _capture_guest_search(self):
+        children = self.host.winfo_children()
+        view = children[0] if children else None
+        if view is not None and hasattr(view, 'start'):
+            self._guest_search = {k: getattr(view,k).get() for k in ('start','end','guests','type_name')}
+            self._guest_page = getattr(view,'_current_page','home')
+            self._guest_room_mode = getattr(view,'_room_mode','search')
+        else:
+            self._guest_search = None
+            self._guest_page = 'home'
+
+    def _restore_guest_search(self, view, *, navigate=True):
+        data = getattr(self,'_guest_search',None)
+        if data:
+            for key,value in data.items(): getattr(view,key).set(value)
+        page = getattr(self,'_guest_page','home')
+        self._guest_search = None
+        self._guest_page = 'home'
+        if navigate and page == 'rooms':
+            (view.show_catalog if getattr(self,'_guest_room_mode','search') == 'catalog' else view.show_rooms)()
+        elif navigate and page == 'services': view.show_services()
+        elif navigate and page == 'lookup' and self.controller.user: view.show_lookup()
+        elif navigate and data: view.show_home()
+
     def show_login(self):
+        self._capture_guest_search()
         self.controller.logout()
         self._replace(LoginView)
 
     def back_from_login(self):
-        return_to_rooms = self.pending_booking_room is not None
+        pending = self.pending_booking_room
         self.show_guest()
-        if return_to_rooms:
-            self.host.winfo_children()[0].show_rooms()
+        view = self.host.winfo_children()[0]
+        self._restore_guest_search(view, navigate=not pending)
+        if pending:
+            view.start.set(str(pending.get('search_checkin',view.start.get())))
+            view.end.set(str(pending.get('search_checkout',view.end.get())))
+            view.guests.set(str(pending.get('search_guests',view.guests.get())))
+            view.show_rooms()
 
     def show_staff(self):
         self.pending_booking_room = None
@@ -86,8 +117,10 @@ class GrandStayApp(tk.Tk):
         self.pending_booking_room = None
         from hotel.views.guest import GuestView
         self._replace(GuestView)
+        view = self.host.winfo_children()[0]
+        self._restore_guest_search(view, navigate=pending_room is None and not getattr(self.controller, '_chat_booking_handoff', None))
         if pending_room is not None:
-            self.host.winfo_children()[0].book_room(pending_room)
+            view.book_room(pending_room)
         elif getattr(self.controller, "_chat_booking_handoff", None):
             view = self.host.winfo_children()[0]
             view.after(100, view.ask)

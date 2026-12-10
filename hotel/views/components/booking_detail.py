@@ -8,8 +8,8 @@ from hotel.views.components.widget_helpers import center_dialog, pretty
 
 STATUS = {
     'pending': ('#fff3d9','#865c18'), 'confirmed': ('#e4f3e9','#246443'),
-    'checked_in': ('#e3eefb','#245784'), 'checked_out': ('#edf2f6','#405a6e'),
-    'cancelled': ('#fbe8e8','#9c4242'), 'expired': ('#edf0f3','#606c78'),
+    'checked_in': ('#fbf2f0','#843634'), 'checked_out': ('#edf2f6','#6e4948'),
+    'cancelled': ('#fbe8e8','#9c4242'), 'expired': ('#edf0f3','#786b68'),
     'no_show': ('#fbe8e8','#9c4242'),
 }
 STAFF_STATUS = {

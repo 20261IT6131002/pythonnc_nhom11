@@ -13,7 +13,7 @@ from hotel.views.screens.billing import BillingScreenMixin
 from hotel.views.screens.admin import AdminScreenMixin
 from hotel.views.screens.chat import StaffChatScreenMixin
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from hotel.views.operations_theme import (
     BACKGROUND, DEEP, EDGE, GOLD_LIGHT, INK, MUTED, NAVY, SEMIBOLD, WHITE,
@@ -73,7 +73,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         main = tk.Frame(self, bg=BACKGROUND)
         main.pack(side='left', fill='both', expand=True)
         self._staff_header(main)
-        self.body = ttk.Frame(main, padding=(20, 16), style='Page.TFrame')
+        self.body = ttk.Frame(main, padding=(18, 12), style='Page.TFrame')
         self.body.pack(fill='both', expand=True)
         self.tree = None
         self.rows = []
@@ -90,7 +90,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         heading = 'Quản trị khách sạn' if self.admin else 'Quầy lễ tân'
         text(header, heading, 14, NAVY, WHITE, 'bold').pack(side='left', padx=(0, 12))
         ttk.Button(header, text='← Quay lại', command=self._go_back).pack(side='left')
-        ttk.Button(header, text='Đăng xuất', command=self.app.show_login,
+        ttk.Button(header, text='Đăng xuất', command=lambda: self._leave_workspace(self.app.show_login),
                    style='Danger.TButton').pack(side='right')
         ttk.Button(header, text='Tài khoản của tôi', command=self.app.account_menu).pack(side='right', padx=8)
         ttk.Button(header, text='Thông báo', command=lambda: self._safe(lambda: open_center(self, self.c))).pack(
@@ -99,20 +99,24 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         caption = name if len(name) <= 24 else f'{name[:23]}…'
         text(header, caption, 10, INK, WHITE, 'bold').pack(side='right', padx=12)
 
+    def _leave_workspace(self, target):
+        if messagebox.askyesno('Xác nhận đăng xuất', 'Kết thúc phiên làm việc hiện tại?', parent=self):
+            target()
+
     def _page_heading(self, title, description, *, dashboard=False):
         if dashboard:
             from hotel.views.customer.home import photo_background
-            banner = tk.Frame(self.body, bg=DEEP, height=99)
+            banner = tk.Frame(self.body, bg=DEEP, height=88)
             banner.pack(fill='x', pady=(0, 14))
             banner.pack_propagate(False)
             image = photo_background(banner)
-            image.create_text(20, 18, text=title, fill=WHITE, anchor='nw', font=(SEMIBOLD, 24))
-            subtitle = image.create_text(22, 61, text=description, fill=GOLD_LIGHT, anchor='nw',
+            image.create_text(20, 18, text=title, fill=WHITE, anchor='nw', font=('Georgia', 24))
+            subtitle = image.create_text(22, 56, text=description, fill=GOLD_LIGHT, anchor='nw',
                                          font=(SEMIBOLD, 10))
             image.bind('<Configure>', lambda event: image.itemconfigure(subtitle, width=max(1, event.width - 44)),
                        add='+')
             return
-        text(self.body, title, 24, NAVY, BACKGROUND, 'bold').pack(anchor='w')
+        tk.Label(self.body, text=title, font=('Georgia',24), bg=BACKGROUND, fg=NAVY).pack(anchor='w')
         text(self.body, description, 10, MUTED, BACKGROUND, wraplength=740, justify='left').pack(
             anchor='w', pady=(5, 14))
 
@@ -129,15 +133,20 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.render(tab)
 
     def _push_current_page(self):
+        if getattr(self,'_returning_page',False):
+            return
         callback = self._current_page_callback
         if callback is None:
             previous = self.current_tab
             callback = lambda previous=previous: self.render(previous)
         self._page_back_stack.append(callback)
+        self._page_back_stack = self._page_back_stack[-40:]
 
     def _go_back(self):
         if self._page_back_stack:
-            self._page_back_stack.pop()()
+            self._returning_page = True
+            try: self._page_back_stack.pop()()
+            finally: self._returning_page = False
         elif self.current_tab != 'dashboard':
             self.render('dashboard')
         else:

@@ -56,7 +56,10 @@ def bookings(view):
     ttk.Button(top,text='+ Đặt phòng',style='Accent.TButton',command=lambda:view._safe(view._available_rooms_page)).pack(side='right')
     ttk.Button(top,text='Đối soát',command=lambda:view._safe(view._review_online_payment)).pack(side='right',padx=6)
     note=tk.Label(panel,bg=WHITE,fg=MUTED,anchor='w',font=(FONT,9));note.pack(fill='x',pady=5)
+    actionbar=ttk.Frame(panel);actionbar.pack(side='bottom',fill='x',pady=(8,0))
     table=tk.Frame(panel,bg=WHITE);table.pack(fill='both',expand=True)
+    hint=ttk.Label(actionbar,text='Chọn một đơn để xử lý.');hint.pack(side='left')
+    action_buttons=ttk.Frame(actionbar);action_buttons.pack(side='right')
     def selected():return view._chosen()
     def transition(status,label):
         r=selected()
@@ -152,6 +155,16 @@ def bookings(view):
             tree.focus(iid)
             view._safe(open_actions)
 
+    def update_actions(_event=None):
+        for w in action_buttons.winfo_children():w.destroy()
+        if not view.tree or not view.tree.selection():
+            hint.configure(text='Chọn một đơn để xử lý.');return
+        r=selected();view._desk_selected=str(r['id']);hint.configure(text=f"{r['code']} · {pretty(r['status'])}")
+        ttk.Button(action_buttons,text='Chi tiết',command=lambda:view._safe(details)).pack(side='left',padx=3)
+        primary={'pending':('Xác nhận',lambda:transition('confirmed','Xác nhận đặt phòng')), 'confirmed':('Nhận phòng',lambda:transition('checked_in','Nhận phòng')), 'checked_in':('Trả phòng',checkout)}.get(r['status'])
+        if primary:ttk.Button(action_buttons,text=primary[0],style='Accent.TButton',command=lambda:view._safe(primary[1])).pack(side='left',padx=3)
+        ttk.Button(action_buttons,text='Thao tác khác',command=lambda:view._safe(open_actions)).pack(side='left',padx=3)
+
     def load():
         key=FILTERS[kind.get()];view._desk_filter=key;view._desk_query=query.get();today=hotel_today().isoformat();needle=plain(query.get()).strip()
         rows=[dict(r,status=r.get('effective_status',r['status'])) for r in view.c.table('bookings')]
@@ -161,10 +174,12 @@ def bookings(view):
         view.rows=[r for r in rows if match(r)]
         for w in table.winfo_children():w.destroy()
         view.tree=add_tree(table,COLS,view.rows,height=10)
-        view.tree.bind('<ButtonRelease-1>', click_booking)
+        view.tree.bind('<Double-Button-1>', click_booking)
+        view.tree.bind('<<TreeviewSelect>>', update_actions)
         view.tree.bind('<Return>', lambda _: view._safe(open_actions))
         note.configure(text=f'{len(view.rows)} đơn • Tìm theo mã, tên, số điện thoại hoặc phòng')
         iid=getattr(view,'_desk_selected','');
         if iid and view.tree.exists(iid):view.tree.selection_set(iid);view.tree.see(iid)
+        update_actions()
     entry.bind('<Return>',lambda e:view._safe(load));kind.trace_add('write',lambda *_:view._safe(load))
     ttk.Button(panel,text='Nghiệp vụ bổ sung (cọc, ưu đãi, hoàn tiền...)',command=more).pack(anchor='w',pady=(6,0));load()

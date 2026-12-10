@@ -18,11 +18,11 @@ from hotel.views.components.report_chart import ReportChart
 from hotel.views.components.widget_helpers import center_dialog
 
 
-NAVY = '#18354e'
+NAVY = '#4e2221'
 BACKGROUND = '#f4f7fb'
 WHITE = '#ffffff'
-ACCENT = '#0b78c9'
-MUTED = '#71859a'
+ACCENT = '#ab2825'
+MUTED = '#9a847e'
 
 
 EXAMPLES = {
@@ -65,7 +65,7 @@ class ChatPanel(tk.Frame):
         background, navy, muted = self._background, self._navy, self._muted
         heading_bg = ops.PANEL_TINT if self._staff else navy
         heading_fg = navy if self._staff else WHITE
-        soft_button = {'bg': '#e5f4ff', 'fg': navy, 'activebackground': ops.SIDEBAR_HOVER,
+        soft_button = {'bg': '#f8ebe8', 'fg': navy, 'activebackground': ops.SIDEBAR_HOVER,
                        'relief': 'flat', 'bd': 0, 'padx': 8, 'pady': 4} if self._staff else (
                        {'bg': WHITE, 'fg': navy, 'relief': 'groove', 'bd': 1})
         captions = {
@@ -80,7 +80,7 @@ class ChatPanel(tk.Frame):
         tk.Label(header, text='✦ GrandStay Assistant', bg=heading_bg, fg=heading_fg,
                  font=(ops.SEMIBOLD, 15) if self._staff else ('Segoe UI', 15, 'bold')).pack(anchor='w')
         tk.Label(header, text=captions.get(self.role, captions['guest']), bg=heading_bg,
-                 fg=muted if self._staff else '#c8dae8', font=('Segoe UI', 10)).pack(anchor='w', pady=(3, 0))
+                 fg=muted if self._staff else '#e8dcd9', font=('Segoe UI', 10)).pack(anchor='w', pady=(3, 0))
 
         # Pack bottom controls BEFORE the expanding transcript to prevent them
         # being cropped by Tk's geometry manager in small container windows.
@@ -99,7 +99,7 @@ class ChatPanel(tk.Frame):
         self.entry.bind('<Return>', self._return_key)
         self.send_button = tk.Button(prompt_bar, text='Gửi', command=self.send,
                                      bg=self._accent, fg=WHITE,
-                                     activebackground=ops.ACCENT_HOVER if self._staff else '#08629f',
+                                     activebackground=ops.ACCENT_HOVER if self._staff else '#9f2522',
                                      activeforeground=WHITE, bd=0, padx=22, pady=9,
                                      font=('Segoe UI', 10, 'bold'), cursor='hand2')
         self.send_button.pack(side='right')
@@ -138,13 +138,13 @@ class ChatPanel(tk.Frame):
             self.output.configure(highlightbackground=ops.EDGE, highlightthickness=1)
         self.output.pack(side='left', fill='both', expand=True)
         scroll.configure(command=self.output.yview)
-        self.output.tag_configure('person', foreground=self._accent if self._staff else '#0c6da8', spacing1=12,
+        self.output.tag_configure('person', foreground=self._accent if self._staff else '#a82a27', spacing1=12,
                                   justify='right', rmargin=10, font=('Segoe UI', 10, 'bold'))
         self.output.tag_configure('bot', foreground=navy, spacing1=10, lmargin1=6,
                                   font=('Segoe UI', 10, 'bold'))
-        self.output.tag_configure('body', foreground=ops.INK if self._staff else '#283f53', spacing1=3, spacing3=5,
+        self.output.tag_configure('body', foreground=ops.INK if self._staff else '#53302f', spacing1=3, spacing3=5,
                                   lmargin1=6, lmargin2=6, rmargin=32)
-        self.output.tag_configure('person_body', foreground=navy, background=ops.GOLD_LIGHT if self._staff else '#e3effa',
+        self.output.tag_configure('person_body', foreground=navy, background=ops.GOLD_LIGHT if self._staff else '#faf2ef',
                                   justify='right', spacing1=5, spacing3=5,
                                   lmargin1=48, lmargin2=48, rmargin=10)
         self.output.tag_configure('strong', font=('Segoe UI', 11, 'bold'))
@@ -355,7 +355,7 @@ class ChatPanel(tk.Frame):
         tk.Label(head, text='Xác nhận đặt phòng', font=('Segoe UI', 15, 'bold'),
                  fg=head_fg, bg=head_bg).pack(anchor='w')
         tk.Label(head, text='Kiểm tra thông tin trước khi gửi yêu cầu', font=('Segoe UI', 10),
-                 fg=self._muted if self._staff else '#c8dae8', bg=head_bg).pack(anchor='w', pady=(3, 0))
+                 fg=self._muted if self._staff else '#e8dcd9', bg=head_bg).pack(anchor='w', pady=(3, 0))
         panel = tk.Frame(dlg, bg=WHITE, padx=20, pady=14)
         panel.pack(fill='both', expand=True)
         panel.columnconfigure(1, weight=1)

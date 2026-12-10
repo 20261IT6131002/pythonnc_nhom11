@@ -3,16 +3,16 @@ from __future__ import annotations
 
 import tkinter as tk
 
-NAVY = '#19334d'
-DEEP = '#10273c'
-SIDEBAR = '#173149'
-SIDEBAR_HOVER = '#294b65'
-GOLD = '#c9a36d'
-GOLD_LIGHT = '#e8c28f'
-INK = '#293847'
-MUTED = '#75828f'
-EDGE = '#e3eaf0'
-BACKGROUND = '#f6f8fb'
+NAVY = '#482421'
+DEEP = '#3f0b0b'
+SIDEBAR = '#650f0d'
+SIDEBAR_HOVER = '#843532'
+GOLD = '#ab7b42'
+GOLD_LIGHT = '#edd1ac'
+INK = '#302421'
+MUTED = '#756460'
+EDGE = '#e2d2ce'
+BACKGROUND = '#faf6f3'
 WHITE = '#ffffff'
 FONT = 'Segoe UI'
 
@@ -42,7 +42,7 @@ def brand(parent, *, on_dark=False, tagline='HOTEL MANAGEMENT'):
 def solid_button(parent, title, command, *, light=False, width=None):
     return tk.Button(parent, text=title, command=command, cursor='hand2',
         font=(FONT, 10, 'bold'), fg=NAVY if light else WHITE,
-        bg=WHITE if light else NAVY, activebackground='#eaf3fa' if light else '#27547a',
+        bg=WHITE if light else NAVY, activebackground='#faf4f3' if light else '#843532',
         activeforeground=NAVY if light else WHITE, bd=0, relief='flat',
         padx=19, pady=12, width=width)
 
@@ -69,9 +69,9 @@ def hotel_art(canvas, width, height, *, room=False, caption=True):
     """Native vector reproduction of CSS hotel-art and room-art (no webview)."""
     canvas.delete('all')
     if room:
-        gradient(canvas, width, height, '#b3c7d4', '#ede0c9', horizontal=True)
+        gradient(canvas, width, height, '#d4c4c0', '#ede0c9', horizontal=True)
         canvas.create_rectangle(width*.66, height*.09, width*.91, height*.66,
-                                fill='#729eae', outline='#f2ece3', width=13)
+                                fill='#ae8e85', outline='#f2ece3', width=13)
         canvas.create_oval(width*.08, height*.43, width*.22, height*.86,
                            fill='#b8a28e', outline='')
         canvas.create_rectangle(width*.23, height*.7, width*.89, height*.87,
@@ -81,21 +81,21 @@ def hotel_art(canvas, width, height, *, room=False, caption=True):
         canvas.create_text(15, 13, anchor='nw', text='GRANDSTAY COLLECTION',
                            font=(FONT, 8, 'bold'), fill=NAVY)
         return
-    gradient(canvas, width, height, '#b7d7e9', '#c6b091', horizontal=True)
+    gradient(canvas, width, height, '#e9d7d2', '#c6b091', horizontal=True)
     canvas.create_oval(width*.07, height*.1, width*.32, height*.42,
                        fill='#f7dfa5', outline='')
     canvas.create_rectangle(width*.28, height*.25, width*.81, height*1.05,
                             fill='#ecdfc8', outline='#d8c1a2', width=8)
     canvas.create_rectangle(width*.28, height*.26, width*.81, height*.32,
-                            fill='#526c79', outline='')
+                            fill='#79645e', outline='')
     for row in range(3):
         for col in range(4):
             xx = width*(.33 + col*.115)
             yy = height*(.37 + row*.15)
             canvas.create_rectangle(xx, yy, xx+width*.072, yy+height*.09,
-                                    fill='#6d9baa', outline='#c3ab8c', width=4)
+                                    fill='#aa7977', outline='#c3ab8c', width=4)
     canvas.create_rectangle(width*.53, height*.82, width*.63, height*1.02,
-                            fill='#5a7c83', outline='#bea587', width=5)
+                            fill='#836d67', outline='#bea587', width=5)
     canvas.create_text(width*.04, height*.89, text='✥', font=('Georgia', 68), fill='#3e6b64')
     canvas.create_text(width*.93, height*.89, text='✥', font=('Georgia', 68), fill='#3e6b64')
     if caption:

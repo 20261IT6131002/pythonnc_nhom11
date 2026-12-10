@@ -1,6 +1,7 @@
 """Admin-only workspace. All business data comes from DesktopController."""
 import tkinter as tk
 from tkinter import ttk
+from datetime import timedelta
 from hotel.models.common import hotel_today
 from hotel.views.components.sidebar import SidebarPageButton
 from hotel.views.components.widget_helpers import add_tree
@@ -20,9 +21,9 @@ GROUPS = [
 
 
 def build_admin_sidebar(view, app, allowed_tabs):
-    left = tk.Frame(view, bg=SIDEBAR, width=238, highlightbackground=EDGE, highlightthickness=1)
+    left = tk.Frame(view, bg=SIDEBAR, width=224, highlightbackground=EDGE, highlightthickness=1)
     left.pack(side='left', fill='y'); left.pack_propagate(False)
-    brand(left, tagline='HOTEL & RESORT').pack(anchor='w', padx=16, pady=(16, 12))
+    brand(left, tagline='QUẢN TRỊ · GRANDSTAY').pack(anchor='w', padx=16, pady=(16, 12))
     tk.Frame(left, bg=EDGE, height=1).pack(fill='x', padx=15, pady=(0, 7))
     footer=tk.Frame(left,bg=SIDEBAR); footer.pack(side='bottom',fill='x',pady=8)
     text(footer, 'Không gian quản trị', 9, MUTED, SIDEBAR).pack(anchor='w', padx=18)
@@ -83,7 +84,8 @@ def build_admin_sidebar(view, app, allowed_tabs):
     def bind(w):
         for event in ('<MouseWheel>','<Button-4>','<Button-5>'): w.bind(event,wheel)
         for child in w.winfo_children(): bind(child)
-    bind(canvas)
+    from hotel.views.components.wheel import attach_wheel
+    attach_wheel(canvas)
     return buttons
 
 
@@ -121,14 +123,39 @@ def admin_dashboard(view):
     for i,(label,value,key) in enumerate([('Dự kiến nhận phòng',s['arrivals'],'arrivals'),('Đến hạn trả phòng',s['departures'],'departures'),('Đơn chờ xác nhận',s['pending'],'pending')]):
         b=ttk.Button(line,text=f'{label}: {value}',padding=(8, 3),command=lambda k=key:open_bookings(view,k))
         b.grid(row=0,column=i,padx=3,sticky='ew'); line.grid_columnconfigure(i,weight=1)
-    panel=tk.Frame(view.body,bg=WHITE,highlightbackground=EDGE,highlightthickness=1,padx=12,pady=10); panel.pack(fill='both',expand=True)
-    top=tk.Frame(panel,bg=WHITE); top.pack(fill='x')
-    text(top,'Đặt phòng gần đây',12,NAVY,WHITE,'bold').pack(side='left')
-    ttk.Button(top,text='Xem tất cả',padding=(9, 4),command=lambda:open_bookings(view,'all')).pack(side='right')
-    add_tree(panel,[('code','Mã đặt',155),('customer','Khách hàng',175),('room','Phòng',80),('status','Trạng thái',155)],s['recent'],height=6)
+    # Separate financial and operational content without burying the main table on laptops.
+    panel=tk.Frame(view.body,bg=WHITE,highlightbackground=EDGE,highlightthickness=1,padx=10,pady=8); panel.pack(fill='both',expand=True)
+    tabs=ttk.Notebook(panel);tabs.pack(fill='both',expand=True)
+    recent=ttk.Frame(tabs,padding=5); revenue=ttk.Frame(tabs,padding=5)
+    tabs.add(recent,text='Đặt phòng gần đây');tabs.add(revenue,text='Thực thu 30 ngày')
+    top=tk.Frame(recent,bg=WHITE);top.pack(fill='x')
+    ttk.Button(top,text='Xem tất cả đơn',padding=(9,4),command=lambda:open_bookings(view,'all')).pack(side='right')
+    text(top,'Chọn đơn để mở danh sách xử lý',10,MUTED,WHITE).pack(side='left')
+    tree=add_tree(recent,[('code','Mã đặt',145),('customer','Khách hàng',165),('room','Phòng',65),('status','Trạng thái',140)],s['recent'],height=5)
+    def open_recent(event):
+        iid=tree.identify_row(event.y)
+        if not iid:return
+        values=tree.item(iid,'values')
+        if not values:return
+        view._admin_booking_query=values[0];open_bookings(view,'all',keep_query=True)
+    tree.bind('<Double-1>',open_recent)
+    ttk.Button(revenue,text='Báo cáo chi tiết',command=lambda:view._on_nav('reports')).pack(anchor='e',pady=(0,4))
+    # Use the controller's reconciled cash report, not room-price or booking estimates.
+    try:
+        from hotel.views.admin.dashboard import period_series
+        from hotel.views.components.report_chart import ReportChart
+        from hotel.services.admin_reports import chart
+        end=hotel_today();start=end-timedelta(days=29)
+        report=view.c.comprehensive_financial_report(str(start),str(end));daily=report['chart_data']['daily_net']
+        labels,values=period_series(daily,start,end)
+        data=chart('Thực thu thuần theo ngày',labels,values,'đ','line',subtitle=f'{start:%d/%m} – {end:%d/%m} · Thu trừ hoàn tiền')
+        ReportChart(revenue,data,width=500).pack(fill='both',expand=True)
+    except Exception as exc:
+        text(revenue,'Không tải được báo cáo: '+str(exc),10,MUTED,WHITE,wraplength=540,justify='left').pack(anchor='w')
 
 
-def open_bookings(view, key):
+def open_bookings(view, key, *, keep_query=False):
+    if not keep_query: view._admin_booking_query=''
     view._admin_booking_filter=key
     view._on_nav('bookings')
 
@@ -140,7 +167,7 @@ def admin_bookings(view):
     options={'all':'Tất cả','arrivals':'Nhận hôm nay','departures':'Đến hạn trả','pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}
     inv={v:k for k,v in options.items()}
     kind=tk.StringVar(value=options.get(getattr(view,'_admin_booking_filter','all'),'Tất cả'))
-    query=tk.StringVar()
+    query=tk.StringVar(value=getattr(view,'_admin_booking_query',''))
     ttk.Combobox(filters,state='readonly',textvariable=kind,values=list(options.values()),width=18).pack(side='left',padx=(0,8))
     ttk.Label(filters,text='Mã / khách / phòng').pack(side='left',padx=(6,8))
     entry=ttk.Entry(filters,textvariable=query,width=22)
@@ -154,17 +181,25 @@ def admin_bookings(view):
         view._admin_booking_advanced=True; view.render('bookings')
     def load(*_):
         view._admin_booking_filter=inv[kind.get()]
+        view._admin_booking_query=query.get()
         today=hotel_today().isoformat(); key=inv[kind.get()]; needle=query.get().strip().casefold()
         rows=[dict(r, status=r.get('effective_status',r['status'])) for r in view.c.table('bookings')]
         def match(r):
             status=r['status']
-            ok=(key=='all' or (key=='arrivals' and r['checkin']==today and status=='confirmed') or (key=='departures' and r['checkout']<=today and status=='checked_in') or key==status)
+            ok=(key=='all' or (key=='arrivals' and r['checkin']<=today and status=='confirmed') or (key=='departures' and r['checkout']<=today and status=='checked_in') or key==status)
             return ok and (not needle or any(needle in str(r.get(c,'')).casefold() for c in ('code','customer','phone','room')))
         view.rows=[r for r in rows if match(r)]
         for c in table.winfo_children(): c.destroy()
         view.tree=add_tree(table,cols,view.rows,height=10)
         summary.configure(text=f'{len(view.rows)} đơn đặt phòng • Lễ tân thực hiện nhận/trả phòng hằng ngày.')
-        view.tree.bind('<Double-Button-1>',lambda e:view._safe(details) if view.tree.identify_row(e.y) else None)
+        def open_row(event):
+            iid=view.tree.identify_row(event.y)
+            if iid:
+                view.tree.selection_set(iid)
+                view.tree.focus(iid)
+                view._safe(details)
+        view.tree.bind('<Double-Button-1>',open_row)
+        view.tree.bind('<Return>',lambda _:view._safe(details))
     def details():
         from hotel.views.components.booking_detail import staff_detail
         staff_detail(view, view._chosen())

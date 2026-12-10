@@ -1,5 +1,6 @@
 """Personal profile and promotion actions for the authenticated customer."""
-from hotel.views.customer.theme import NAVY, WHITE, solid_button, text
+import tkinter as tk
+from hotel.views.customer.theme import BACKGROUND, DEEP, EDGE, MUTED, NAVY, WHITE, solid_button, text
 from hotel.views.components.widget_helpers import choice_id, error, form_dialog, success
 from hotel.views.components.service_details import show_booking_services
 
@@ -7,17 +8,20 @@ from hotel.views.components.service_details import show_booking_services
 class CustomerProfileMixin:
     def _profile_summary(self, section):
         profile = self.c.own_customer_profile()
-        text(section, 'HỒ SƠ VÀ CHI TIÊU', 13, NAVY, WHITE, 'bold').pack(anchor='w', pady=(10, 8))
-        text(section, f"{profile['booking_count']} đơn đặt · {profile['stay_count']} lượt lưu trú · "
-             f"Đã thanh toán {profile['paid_total']}", 11, NAVY, WHITE).pack(anchor='w', pady=(0, 12))
-        solid_button(section, 'Cập nhật hồ sơ cá nhân', self.edit_customer_profile, light=True).pack(
-            anchor='w', pady=(0, 12))
-        solid_button(section, 'Áp dụng mã khuyến mãi', self.apply_customer_promotion, light=True).pack(
-            anchor='w', pady=(0, 12))
-        solid_button(section, 'Xem danh mục dịch vụ', self.show_services, light=True).pack(
-            anchor='w', pady=(0, 12))
-        solid_button(section, 'Xem dịch vụ & chi phí theo đơn', self.customer_booking_costs, light=True).pack(
-            anchor='w', pady=(0, 12))
+        text(section, 'HỒ SƠ VÀ CHI TIÊU', 13, NAVY, WHITE, 'bold').pack(anchor='w', pady=(16, 8))
+        metrics = tk.Frame(section, bg=WHITE)
+        metrics.pack(fill='x', pady=(0, 12))
+        for i, (name, value) in enumerate((('Đơn đặt phòng', profile['booking_count']), ('Lượt lưu trú', profile['stay_count']), ('Đã thanh toán', profile['paid_total']))):
+            metrics.columnconfigure(i, weight=1, uniform='profile_metrics')
+            card = tk.Frame(metrics, bg=BACKGROUND, padx=14, pady=14, highlightbackground=EDGE, highlightthickness=1)
+            card.grid(row=0, column=i, sticky='nsew', padx=4)
+            text(card, name, 10, MUTED, BACKGROUND).pack(anchor='w')
+            text(card, str(value), 17, DEEP, BACKGROUND, 'bold', wraplength=180).pack(anchor='w', pady=(5, 0))
+        actions = tk.Frame(section, bg=WHITE)
+        actions.pack(fill='x', pady=6)
+        for i, (caption, command) in enumerate((('Cập nhật hồ sơ cá nhân', self.edit_customer_profile), ('Áp dụng mã khuyến mãi', self.apply_customer_promotion), ('Xem danh mục dịch vụ', self.show_services), ('Xem dịch vụ & chi phí theo đơn', self.customer_booking_costs))):
+            actions.columnconfigure(i%2, weight=1, uniform='profile_actions')
+            solid_button(actions, caption, command, light=True).grid(row=i//2, column=i%2, sticky='ew', padx=4, pady=5)
 
     def customer_booking_costs(self):
         try:
@@ -47,7 +51,9 @@ class CustomerProfileMixin:
             if values is not None:
                 self.c.save_own_customer_profile(values)
                 success(self, 'Đã lưu hồ sơ cá nhân.')
-                self.show_account()
+                if hasattr(self, '_refresh_account_name'):
+                    self._refresh_account_name()
+                self.show_account('profile')
         except Exception as exc:
             error(self, exc)
 

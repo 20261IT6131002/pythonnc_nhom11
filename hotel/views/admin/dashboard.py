@@ -83,7 +83,7 @@ class AdminReportsMixin:
                 cell.grid(row=0, column=idx, sticky='nsew', padx=4)
                 text(cell, label, 9, MUTED, surface, 'bold', wraplength=132, justify='left').pack(anchor='w')
                 color = SUCCESS if is_net else (DANGER if is_refund else NAVY)
-                text(cell, str(val), 14 if is_net else 13, color, surface, 'bold').pack(anchor='w', pady=(4, 3))
+                text(cell, str(val), 13 if is_net else 12, color, surface, 'bold', wraplength=125, justify='left').pack(anchor='w', pady=(4, 3))
                 text(cell, note, 9, MUTED, surface, wraplength=132, justify='left').pack(anchor='w')
             for i in range(len(cards)):
                 kpi_frame.grid_columnconfigure(i, weight=1, uniform='report_kpi')

@@ -11,12 +11,12 @@ from hotel.views.customer.theme import (
 )
 
 
-ACCENT = '#006eaf'
+ACCENT = '#650f0d'
 ACCENT_HOVER = DEEP
-SIDEBAR = '#f4f9fd'
-SIDEBAR_HOVER = '#d9edf9'
-SIDEBAR_TEXT = '#3d5d74'
-PANEL_TINT = '#f4f9fc'
+SIDEBAR = '#fffaf8'
+SIDEBAR_HOVER = '#f5e4e0'
+SIDEBAR_TEXT = '#6f5551'
+PANEL_TINT = '#fcf9f7'
 DANGER = '#9b3548'
 DANGER_TINT = '#fbeaf0'
 SUCCESS = '#216449'
@@ -38,7 +38,7 @@ def brand(parent, *, on_dark=False, tagline='HOTEL MANAGEMENT'):
     mark.create_text(20, 19, text='G', fill=WHITE, font=('Georgia', 23, 'bold'))
     caption = tk.Frame(holder, bg=bg)
     caption.pack(side='left')
-    text(caption, 'GrandStay', 19, fg, bg, 'bold').pack(anchor='w')
+    tk.Label(caption,text='GrandStay Hotel',font=('Georgia',16),fg=fg,bg=bg).pack(anchor='w')
     text(caption, tagline, 9, GOLD_LIGHT if on_dark else GOLD, bg, 'bold').pack(anchor='w')
     return holder
 
@@ -72,7 +72,7 @@ def is_staff_theme(widget):
 
 
 def _settings():
-    disabled_text = '#657b8d'
+    disabled_text = '#8d7872'
     disabled_bg = '#edf2f6'
     flat = dict(lightcolor=EDGE, darkcolor=EDGE, bordercolor=EDGE, relief='flat')
     primary = dict(lightcolor=ACCENT, darkcolor=ACCENT, bordercolor=ACCENT, focuscolor=GOLD_LIGHT,
@@ -86,17 +86,17 @@ def _settings():
         'Card.TFrame': {'configure': {'background': WHITE}},
         'TLabel': {'configure': {'background': WHITE, 'foreground': INK}},
         'Page.TLabel': {'configure': {'background': BACKGROUND, 'foreground': INK}},
-        'Headline.TLabel': {'configure': {'background': BACKGROUND, 'foreground': NAVY, 'font': (SEMIBOLD, 25)}},
-        'Title.TLabel': {'configure': {'background': BACKGROUND, 'foreground': NAVY, 'font': (SEMIBOLD, 17)}},
-        'FormTitle.TLabel': {'configure': {'foreground': NAVY, 'font': (SEMIBOLD, 17)}},
+        'Headline.TLabel': {'configure': {'background': BACKGROUND, 'foreground': NAVY, 'font': ('Georgia', 25)}},
+        'Title.TLabel': {'configure': {'background': BACKGROUND, 'foreground': NAVY, 'font': ('Georgia', 17)}},
+        'FormTitle.TLabel': {'configure': {'foreground': NAVY, 'font': ('Georgia', 17)}},
         'DialogHeader.TFrame': {'configure': {'background': BACKGROUND}},
         'DialogLabel.TLabel': {'configure': {'background': BACKGROUND, 'foreground': MUTED}},
         'DialogTitle.TLabel': {'configure': {'background': BACKGROUND, 'foreground': NAVY,
-                                              'font': (SEMIBOLD, 17)}},
+                                              'font': ('Georgia', 17)}},
         'TButton': {
-            'configure': dict(flat, font=(SEMIBOLD, 10), background='#e5f4ff', foreground=NAVY,
+            'configure': dict(flat, font=(SEMIBOLD, 10), background='#f8ebe8', foreground=NAVY,
                               padding=(12, 7), borderwidth=1),
-            'map': {'background': [('disabled', disabled_bg), ('pressed', '#bddeef'), ('active', '#cceaff')],
+            'map': {'background': [('disabled', disabled_bg), ('pressed', '#efddd8'), ('active', '#ffece8')],
                     'foreground': [('disabled', disabled_text)],
                     'bordercolor': [('focus', ACCENT)]},
         },
@@ -130,9 +130,9 @@ def _settings():
                                         'foreground': MUTED, 'bordercolor': EDGE},
                           'map': {'background': [('selected', SIDEBAR_HOVER), ('active', PANEL_TINT)],
                                   'foreground': [('selected', NAVY)]}},
-        'TScrollbar': {'configure': {'background': '#c9e0ef', 'troughcolor': PANEL_TINT, 'bordercolor': PANEL_TINT,
-                                      'lightcolor': '#c9e0ef', 'darkcolor': '#c9e0ef', 'arrowcolor': NAVY},
-                         'map': {'background': [('active', '#a8cde4')]}},
+        'TScrollbar': {'configure': {'background': '#efe1de', 'troughcolor': PANEL_TINT, 'bordercolor': PANEL_TINT,
+                                      'lightcolor': '#efe1de', 'darkcolor': '#efe1de', 'arrowcolor': NAVY},
+                         'map': {'background': [('active', '#e4cec8')]}},
         'TSeparator': {'configure': {'background': EDGE}},
         'TProgressbar': {'configure': {'background': ACCENT, 'troughcolor': BACKGROUND, 'bordercolor': EDGE}},
         'Treeview': {'configure': {'background': WHITE, 'fieldbackground': WHITE, 'foreground': INK,
