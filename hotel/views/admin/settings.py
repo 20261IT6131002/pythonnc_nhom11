@@ -20,11 +20,6 @@ SECTIONS = (
         ('early_checkin_fee', 'Phụ phí nhận sớm / đơn (VND)'),
         ('late_checkout_fee', 'Phụ phí trả muộn / đơn (VND)'),
     )),
-    ('Thông tin thanh toán', (
-        ('bank_name', 'Ngân hàng nhận thanh toán'),
-        ('bank_account', 'Số tài khoản nhận tiền'),
-        ('bank_holder', 'Tên chủ tài khoản'),
-    )),
 )
 DEFAULTS = {'early_checkin_fee': '0', 'late_checkout_fee': '0'}
 
@@ -56,6 +51,14 @@ class AdminSettingsMixin:
                 value = tk.StringVar(master=card, value=values.get(key, DEFAULTS.get(key, '')))
                 ttk.Entry(card, textvariable=value, width=25).pack(fill='x', pady=(0, 6))
                 fields[key] = value
+
+        card = tk.Frame(panel, bg=WHITE, highlightbackground=EDGE, highlightthickness=1, padx=14, pady=12)
+        card.grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 10), pady=(0, 10))
+        text(card, 'Thanh toán trực tuyến', 13, NAVY, WHITE, 'bold').pack(anchor='w')
+        text(card, 'VNPay được cấu hình trong .env; không nhập tài khoản ngân hàng tại đây.', 10, NAVY, WHITE, wraplength=540, justify='left').pack(anchor='w', pady=(6, 3))
+        from hotel.services import vnpay
+        text(card, 'Đã cấu hình VNPay' if vnpay.is_configured() else 'Chưa cấu hình VNPay', 10, NAVY, WHITE).pack(anchor='w')
+        ttk.Button(card, text='Đổi mật khẩu Admin', command=self.app.change_password).pack(anchor='w', pady=(12, 0))
 
         def wheel(event):
             direction = -1 if getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0 else 1

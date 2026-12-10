@@ -122,7 +122,7 @@ class ChatControllerMixin:
         service_intent = re.search(r'\b(?:them|tao|dat|ghi nhan|huy|hoan thanh)\s+(?:yeu cau\s+)?(?:dich vu|dv)\b', q)
         if service_intent or (mutation and mutation.get('tool') == 'staff_add_service'):
             reply = (_SERVICE_REQUEST_HANDOFF if role == 'receptionist' else
-                     'Để đặt hoặc hủy dịch vụ trong kỳ lưu trú, vui lòng liên hệ lễ tân.')
+                     'Để đặt dịch vụ khi đang lưu trú, mở Danh mục dịch vụ, gửi yêu cầu và thanh toán VNPay sau khi lễ tân xác nhận. Hủy dịch vụ chưa thanh toán: liên hệ lễ tân.')
             plan = {'action': 'reply', 'args': {}, 'reply': reply}
         elif mutation and not (query_plan and query_plan.get('action') == 'assistant_booking' and mutation.get('tool') == 'staff_status' and mutation.get('status') in ('checked_in','checked_out')):
             plan = {'action': 'mutation_prepare', 'args': mutation}
@@ -451,8 +451,8 @@ class ChatControllerMixin:
             if booking.status != 'pending' or booking.invoice is not None:
                 raise ValueError('Chỉ được đổi ngày đơn đang chờ, chưa lập hóa đơn.')
             if db.get(BookingPromotion, booking.id) or db.scalar(select(ServiceOrder.id).where(
-                    ServiceOrder.booking_id == booking.id, ServiceOrder.status.in_(('pending','confirmed')))):
-                raise ValueError('Đơn có khuyến mãi hoặc yêu cầu dịch vụ đang xử lý; vui lòng liên hệ lễ tân để đổi lịch.')
+                    ServiceOrder.booking_id == booking.id, ServiceOrder.status.in_(('pending','confirmed','paid','in_progress')))):
+                raise ValueError('Đơn có điều chỉnh giá lịch sử hoặc yêu cầu dịch vụ đang xử lý; vui lòng liên hệ lễ tân để đổi lịch.')
             start, end = date.fromisoformat(args['checkin']), date.fromisoformat(args['checkout'])
             business.dates_in_order(start, end)
             if db.scalar(business.conflicting_query(booking.room_id, start, end).where(
@@ -465,17 +465,16 @@ class ChatControllerMixin:
             if role != 'customer' or not db.scalar(select(Customer.id).where(
                     Customer.id == booking.customer_id, Customer.user_id == user_id)):
                 raise PermissionError('Bạn chỉ được hủy đơn thuộc tài khoản của mình.')
-            if booking.status != 'pending' or booking.invoice is not None:
-                raise ValueError('Chatbot chỉ cho phép khách tự hủy đơn đang chờ, chưa lập hóa đơn. Vui lòng liên hệ lễ tân.')
-            if db.get(BookingPromotion, booking.id) or db.scalar(select(ServiceOrder.id).where(
-                    ServiceOrder.booking_id == booking.id, ServiceOrder.status.in_(('pending','confirmed')))):
-                raise ValueError('Đơn có khuyến mãi hoặc dịch vụ đang xử lý; vui lòng liên hệ lễ tân để hủy.')
-            return (f'Bạn có chắc muốn HỦY đặt phòng {booking.code}? Thao tác sẽ đổi trạng thái đơn.',
+            if booking.status not in ('pending','confirmed') or booking.invoice is not None:
+                raise ValueError('Chỉ hủy đơn trước khi nhận phòng.')
+            return (f'Bạn có chắc muốn HỦY đặt phòng {booking.code}? Tiền phòng đã thanh toán không được hoàn lại.',
                     {'_tool': tool, 'code': booking.code})
         if role not in ('admin','receptionist'):
             raise PermissionError('Chức năng chỉ dành cho nhân viên.')
         if tool == 'staff_status':
             status = str(args.get('status',''))
+            if status in ('checked_in','checked_out','confirmed'):
+                raise ValueError('Vui lòng mở Nhận / trả phòng để đối chiếu giấy tờ, tình trạng phòng và thanh toán trước khi thực hiện.')
             allowed = {'pending': {'confirmed','cancelled'}, 'confirmed': {'checked_in','cancelled'},
                        'checked_in': {'checked_out'}}
             if status not in allowed.get(booking.status, set()):
@@ -487,7 +486,7 @@ class ChatControllerMixin:
         raise ValueError('Thao tác chưa được hỗ trợ.')
 
     def _chat_execute_mutation(self, tool, args, role, user_id):
-        with self._session() as db:
+        with self._session(read_committed=True) as db:
             new_role, new_id = self._chat_identity(db)
             if (new_role, new_id) != (role, user_id):
                 raise PermissionError('Phiên đăng nhập đã thay đổi.')
@@ -509,8 +508,8 @@ class ChatControllerMixin:
                 if role not in ('customer','receptionist','admin') or booking.status != 'pending' or booking.invoice is not None:
                     raise ValueError('Chỉ đổi ngày đơn chờ, chưa lập hóa đơn.')
                 if db.get(BookingPromotion, booking.id) or db.scalar(select(ServiceOrder.id).where(
-                        ServiceOrder.booking_id == booking.id, ServiceOrder.status.in_(('pending','confirmed')))):
-                    raise ValueError('Đơn có khuyến mãi hoặc dịch vụ đang xử lý; không đổi lịch qua chatbot.')
+                        ServiceOrder.booking_id == booking.id, ServiceOrder.status.in_(('pending','confirmed','paid','in_progress')))):
+                    raise ValueError('Đơn có điều chỉnh giá lịch sử hoặc dịch vụ đang xử lý; không đổi lịch qua chatbot.')
                 db.scalar(select(Room).where(Room.id == booking.room_id).with_for_update())
                 if db.scalar(business.conflicting_query(booking.room_id, start, end).where(
                         Booking.id != booking.id)) is not None:
@@ -521,16 +520,16 @@ class ChatControllerMixin:
                 if role != 'customer' or not db.scalar(select(Customer.id).where(
                         Customer.id == booking.customer_id, Customer.user_id == user_id)):
                     raise PermissionError('Bạn chỉ được hủy đơn thuộc tài khoản của mình.')
-                if booking.status != 'pending' or booking.invoice is not None:
+                if booking.status not in ('pending','confirmed') or booking.invoice is not None:
                     raise ValueError('Đơn không còn đủ điều kiện tự hủy.')
-                if db.get(BookingPromotion, booking.id) or db.scalar(select(ServiceOrder.id).where(
-                        ServiceOrder.booking_id == booking.id, ServiceOrder.status.in_(('pending','confirmed')))):
-                    raise ValueError('Đơn có khuyến mãi/dịch vụ, cần lễ tân hỗ trợ hủy.')
+                business.log_event(db,user_id,'booking.customer_cancel',f'{booking.code}: xác nhận hủy qua chatbot')
                 business.change_booking_status(db, booking, 'cancelled', user_id)
-                return f'Đã hủy đơn {booking.code}.', None
+                return f'Đã hủy đơn {booking.code}. Không hoàn tiền phòng đã thanh toán.', None
             if role not in ('admin','receptionist'):
                 raise PermissionError('Chỉ nhân viên được thực hiện thao tác này.')
             if tool == 'staff_status':
+                if args['status'] in ('checked_in','checked_out','confirmed'):
+                    raise ValueError('Thực hiện tại màn Nhận / trả phòng để kiểm tra đầy đủ.')
                 business.validate_stay_schedule(db, booking, args['status'])
                 business.change_booking_status(db, booking, args['status'], user_id)
                 return f'Đã cập nhật {booking.code} → {args["status"]}.', None
@@ -598,7 +597,8 @@ class ChatControllerMixin:
                 if not isinstance(booking_form, dict):
                     raise ValueError('Bạn cần mở và lưu form đặt phòng trước.')
                 values['notes'] = str(booking_form.get('notes', ''))[:500].strip()
-                values['promotion_code'] = str(booking_form.get('promotion_code', ''))[:80].strip()
+                if any(str(v or '').strip() for v in (booking_form.get('promotion_code'), values.pop('promotion_code', None))):
+                    raise ValueError('GrandStay không áp dụng mã khuyến mãi.')
                 if role in ('admin','receptionist'):
                     for key in ('name','phone','email'):
                         values[key] = str(booking_form.get(key, '')).strip()[:160]

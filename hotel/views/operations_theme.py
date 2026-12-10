@@ -27,7 +27,7 @@ SEMIBOLD = 'Segoe UI Semibold'
 STAFF_THEME = 'grandstay-operations'
 
 
-def brand(parent, *, on_dark=False, tagline='HOTEL MANAGEMENT'):
+def brand(parent, *, on_dark=False, tagline='HOTEL MANAGEMENT', compact=False):
     """Render the shared GrandStay mark on the workspace's navigation surface."""
     bg = parent.cget('background')
     fg = WHITE if on_dark else NAVY
@@ -38,7 +38,7 @@ def brand(parent, *, on_dark=False, tagline='HOTEL MANAGEMENT'):
     mark.create_text(20, 19, text='G', fill=WHITE, font=('Georgia', 23, 'bold'))
     caption = tk.Frame(holder, bg=bg)
     caption.pack(side='left')
-    tk.Label(caption,text='GrandStay Hotel',font=('Georgia',16),fg=fg,bg=bg).pack(anchor='w')
+    tk.Label(caption,text='GrandStay Hotel',font=('Georgia',13 if compact else 16),fg=fg,bg=bg).pack(anchor='w')
     text(caption, tagline, 9, GOLD_LIGHT if on_dark else GOLD, bg, 'bold').pack(anchor='w')
     return holder
 

@@ -4,12 +4,13 @@ from decimal import Decimal, InvalidOperation
 import tkinter as tk
 from tkinter import ttk, messagebox
 from hotel.models.common import hotel_today
+from hotel.views.components.presentation import display_datetime, page_slice, matches
 from hotel.views.customer import account_ui as a
 from hotel.views.customer.theme import BACKGROUND, DEEP, EDGE, FONT, INK, MUTED, NAVY, WHITE, GOLD_LIGHT, text
 
 GREEN = '#147653'
 AMBER = '#946200'
-TYPES = {'deposit':'Thu tiền phòng trước','payment':'Thanh toán hóa đơn','refund':'Hoàn tiền','request':'Yêu cầu thanh toán đặt phòng'}
+TYPES = {'service':'Thanh toán dịch vụ','deposit':'Thu tiền phòng trước','payment':'Thanh toán hóa đơn','refund':'Hoàn tiền','request':'Yêu cầu thanh toán đặt phòng'}
 METHODS = {'cash':'Tiền mặt','bank_transfer':'Chuyển khoản','card_manual':'Thẻ','vnpay':'VNPay'}
 STATES = {'paid':'Đã thu','applied':'Đã khấu trừ','refunded':'Đã hoàn','forfeited':'Đã xử lý theo chính sách','recorded':'Đã ghi nhận','completed':'Đã hoàn thành','pending':'Chờ xử lý','awaiting':'Chờ thanh toán','submitted':'Chờ xác minh','verified':'Đã xác minh','rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy','late_received':'Nhận tiền quá hạn','late_refunded':'Đã hoàn giao dịch quá hạn'}
 FEES = {'early_checkin_fee':'Phụ phí nhận phòng sớm','late_checkout_fee':'Phụ phí trả phòng muộn'}
@@ -73,28 +74,35 @@ def invoice_list(view,p):
     f=controls(p,[('q','Tìm mã hóa đơn / mã đặt phòng',None,saved.get('q','')),('period','Thời gian phát hành',PERIODS,saved.get('period',PERIODS[0]))])
     tabs=a.frame(p,BACKGROUND);tabs.pack(fill='x',pady=4);state=tk.StringVar(master=p,value=saved.get('state','Tất cả'));buttons={}
     holder=a.frame(p,BACKGROUND);holder.pack(fill='x')
+    page=[0]
     def draw(*_):
         view._invoice_filters={'q':f['q'].get(),'period':f['period'].get(),'state':state.get()}
         for child in holder.winfo_children():child.destroy()
         for k,b in buttons.items():b.configure(bg=DEEP if k==state.get() else GOLD_LIGHT,fg=WHITE if k==state.get() else DEEP)
         q=f['q'].get().strip().casefold()
         found=[r for r in rows if (state.get()=='Tất cả' or inv_state(r)==state.get()) and in_period(r,f['period'].get()) and (not q or q in ('HD-'+str(r['id'])+' '+str(r['code'])+' '+str(r['room'])).casefold())]
-        a.note(holder,f'Hiển thị {len(found)} / {len(rows)} hóa đơn')
+        visible,page[0],pages=page_slice(found,page[0],8)
+        a.note(holder,f'{len(found)} / {len(rows)} hóa đơn · Trang {page[0]+1}/{pages}')
         if not found:a.note(holder,'Chưa có hóa đơn phù hợp.')
-        for r in found:
+        for r in visible:
             c=a.card(holder);c.pack(fill='x',pady=5);h=a.frame(c);h.pack(fill='x')
             a.heading(h,'HD-'+str(r['id']),16).pack(side='left');pill(h,inv_state(r),inv_state(r)=='Đã thanh toán').pack(side='left',padx=9)
-            if r.get('created_at'):text(h,str(r['created_at']),9,MUTED,WHITE).pack(side='right')
+            if r.get('created_at'):text(h,display_datetime(r['created_at']),9,MUTED,WHITE).pack(side='right')
             a.note(c,f"Phòng {r['room']}  ·  Mã đặt phòng {r['code']}");a.line(c)
             vals=a.frame(c);vals.pack(fill='x')
             for i,(k,l,col) in enumerate([('total','Tổng giá trị',NAVY),('paid','Đã thanh toán',GREEN),('due','Còn phải trả',DEEP)]):
                 vals.columnconfigure(i,weight=1,uniform='invoice_values');cell=a.frame(vals);cell.grid(row=0,column=i,sticky='ew');text(cell,l,9,MUTED,WHITE).pack(anchor='w');text(cell,r.get(k,'—'),12,col,WHITE,'bold').pack(anchor='w',pady=3)
             a.line(c);bar=a.frame(c);bar.pack(fill='x');a.action(bar,'Xem chi tiết',lambda i=r['id']:detail(view,i)).pack(side='right')
             if not r.get('is_paid') and money(r.get('due')) not in (None,0):a.action(bar,'Khoản còn phải trả',lambda i=r['id']:due_page(view,i),False).pack(side='right',padx=5)
+        nav=a.frame(holder,BACKGROUND);nav.pack(fill='x',pady=5)
+        def move(delta):page[0]+=delta;draw()
+        prev=a.action(nav,'‹ Trước',lambda:move(-1));prev.pack(side='left');prev.configure(state='normal' if page[0]>0 else 'disabled')
+        nxt=a.action(nav,'Sau ›',lambda:move(1));nxt.pack(side='right');nxt.configure(state='normal' if page[0]+1<pages else 'disabled')
         view._fit_page()
     for name in ('Tất cả','Đã thanh toán','Thanh toán một phần','Chưa thanh toán'):
         buttons[name]=a.action(tabs,name,lambda n=name:state.set(n));buttons[name].pack(side='left',padx=3)
-    for var in [*f.values(),state]:var.trace_add('write',draw)
+    def reset(*_):page[0]=0;draw()
+    for var in [*f.values(),state]:var.trace_add('write',reset)
     draw()
 
 
@@ -132,14 +140,15 @@ def detail(view,id):
     a.action(bar,'Tải PDF / In',lambda:a.invoice(view,d['code'],id)).pack(side='right')
     a.action(bar,'Lịch sử giao dịch',lambda:transactions(view,id)).pack(side='right',padx=4)
     c=a.card(p);c.pack(fill='x',pady=8);h=a.frame(c);h.pack(fill='x');a.heading(h,'GrandStay Hotel',21).pack(side='left');pill(h,inv_state(d),d.get('is_paid',False)).pack(side='right')
-    a.heading(c,'Hóa đơn HD-'+str(id),17).pack(anchor='w',pady=(5,0));a.note(c,'Ngày phát hành: '+d.get('created_at','—'));a.line(c)
+    a.heading(c,'Hóa đơn HD-'+str(id),17).pack(anchor='w',pady=(5,0));a.note(c,'Ngày phát hành: '+display_datetime(d.get('created_at')));a.line(c)
     info=a.frame(c,BACKGROUND);info.pack(fill='x',pady=6)
     for i,(title,pairs) in enumerate([('Thông tin khách hàng',[('Họ tên',d.get('customer')),('Email',d.get('email')),('Điện thoại',d.get('phone'))]),('Thông tin lưu trú',[('Mã đặt phòng',d['code']),('Phòng',d['room']),('Ngày nhận',d['checkin']),('Ngày trả',d['checkout'])])]):
         info.columnconfigure(i,weight=1,uniform='invoice_info');col=a.frame(info,BACKGROUND,padx=9,pady=8);col.grid(row=0,column=i,sticky='nsew');a.heading(col,title,13).pack(anchor='w')
         for k,v in pairs:a.pair(col,k,v or '—')
     a.heading(c,'Các khoản mục',15).pack(anchor='w',pady=(10,0));table(c,charge_rows(d))
     a.line(c)
-    for k,label in [('room_amount','Tiền phòng và phụ phí'),('services_amount','Tiền dịch vụ'),('discount','Giảm giá'),('total','Tổng giá trị hóa đơn'),('deposit_total','Tiền thu trước'),('payment_total','Tiền thanh toán thêm'),('refund_total','Đã hoàn tiền'),('net_paid','Thực thu ròng'),('paid','Đã thanh toán vào hóa đơn')]:a.pair(c,label,d.get(k))
+    for k,label in [('room_amount','Tiền phòng và phụ phí'),('services_amount','Tiền dịch vụ'),('discount','Điều chỉnh giá lịch sử'),('total','Tổng giá trị hóa đơn'),('deposit_total','Tiền thu trước'),('payment_total','Tiền dịch vụ và các khoản thanh toán thêm'),('refund_total','Đã hoàn tiền'),('net_paid','Thực thu ròng'),('paid','Đã thanh toán vào hóa đơn')]:
+        if k not in ('discount','refund_total') or money(d.get(k)) not in (0,None): a.pair(c,label,d.get(k))
     hi=a.frame(c,GOLD_LIGHT,padx=10,pady=7);hi.pack(fill='x',pady=8);a.pair(hi,'Số tiền còn phải trả',d['due'])
     a.note(c,'Chứng từ do hệ thống tạo; không phải hóa đơn điện tử thuế. Để in, tải PDF và chọn In trong trình đọc PDF.')
     if not d['is_paid']:a.action(c,'Xem khoản còn phải trả',lambda:due_page(view,id),False).pack(anchor='e',pady=4)
@@ -163,7 +172,8 @@ def due_page(view,id):
         messagebox.showinfo('GrandStay','Đã sao chép thông tin để liên hệ lễ tân. Chưa thực hiện thanh toán.',parent=view)
     a.action(left,'Sao chép thông tin cho lễ tân',copy,False).pack(anchor='w',pady=7);a.action(left,'Cập nhật trạng thái',lambda:due_page(view,id)).pack(anchor='w')
     right=a.card(grid);right.grid(row=0,column=1,sticky='nsew',padx=(5,0));a.heading(right,'Chi tiết khoản cần thanh toán',15).pack(anchor='w');a.line(right)
-    for k,label in [('room_amount','Tiền phòng và phụ phí'),('services_amount','Tiền dịch vụ'),('discount','Giảm giá'),('total','Tổng hóa đơn'),('paid','Đã thanh toán')]:a.pair(right,label,d.get(k))
+    for k,label in [('room_amount','Tiền phòng và phụ phí'),('services_amount','Tiền dịch vụ'),('discount','Điều chỉnh giá lịch sử'),('total','Tổng hóa đơn'),('paid','Đã thanh toán')]:
+        if k not in ('discount','refund_total') or money(d.get(k)) not in (0,None): a.pair(right,label,d.get(k))
     a.line(right);a.pair(right,'Còn phải trả',d['due']);a.action(right,'Quay lại hóa đơn',lambda:detail(view,id)).pack(fill='x',pady=7);a.finish(view)
 
 
@@ -178,18 +188,25 @@ def transactions(view,invoice_id=None):
     saved=getattr(view,'_transaction_filters',{})
     f=controls(p,[('period','Thời gian',PERIODS,saved.get('period',PERIODS[0])),('kind','Loại giao dịch',('Tất cả',*TYPES.values()),saved.get('kind','Tất cả')),('state','Trạng thái',('Tất cả',*sorted({STATES.get(r['status'],r['status']) for r in rows})),saved.get('state','Tất cả'))])
     holder=a.frame(p,BACKGROUND);holder.pack(fill='x')
+    page=[0]
     def draw(*_):
         view._transaction_filters={k:v.get() for k,v in f.items()}
         for child in holder.winfo_children():child.destroy()
         found=[r for r in rows if in_period(r,f['period'].get(),'date') and f['kind'].get() in ('Tất cả',TYPES.get(r['kind'])) and f['state'].get() in ('Tất cả',STATES.get(r['status'],r['status']))]
-        a.note(holder,f'{len(found)} bản ghi giao dịch')
+        visible,page[0],pages=page_slice(found,page[0],8)
+        a.note(holder,f'{len(found)} bản ghi giao dịch · Trang {page[0]+1}/{pages}')
         if not found:a.note(holder,'Chưa có giao dịch phù hợp.')
-        for r in found:
+        for r in visible:
             c=a.card(holder);c.pack(fill='x',pady=5);h=a.frame(c);h.pack(fill='x');text(h,r.get('reference') or ('Bản ghi #'+str(r['id'])),10,DEEP,WHITE,'bold',wraplength=240).pack(side='left');pill(h,STATES.get(r['status'],r['status']),r['status'] in ('paid','applied','recorded','completed','verified')).pack(side='left',padx=6);text(h,r['amount'],13,DEEP,WHITE,'bold').pack(side='right')
-            a.heading(c,TYPES.get(r['kind'],r['kind']),15).pack(anchor='w',pady=4);a.note(c,f"Mã đặt phòng {r['code']} · Phòng {r['room']}");a.line(c);a.note(c,f"{METHODS.get(r['method'],r['method']) or '—'} · {r.get('date') or '—'}")
+            a.heading(c,TYPES.get(r['kind'],r['kind']),15).pack(anchor='w',pady=4);a.note(c,f"Mã đặt phòng {r['code']} · Phòng {r['room']}");a.line(c);a.note(c,f"{METHODS.get(r['method'],r['method']) or '—'} · {display_datetime(r.get('date')) or '—'}")
             a.action(c,'Xem chi tiết',lambda r=r:transaction_detail(view,r,invoice_id)).pack(anchor='e')
+        nav=a.frame(holder,BACKGROUND);nav.pack(fill='x',pady=5)
+        def move(delta):page[0]+=delta;draw()
+        prev=a.action(nav,'‹ Trước',lambda:move(-1));prev.pack(side='left');prev.configure(state='normal' if page[0]>0 else 'disabled')
+        nxt=a.action(nav,'Sau ›',lambda:move(1));nxt.pack(side='right');nxt.configure(state='normal' if page[0]+1<pages else 'disabled')
         view._fit_page()
-    for var in f.values():var.trace_add('write',draw)
+    def reset(*_):page[0]=0;draw()
+    for var in f.values():var.trace_add('write',reset)
     draw();a.finish(view)
 
 

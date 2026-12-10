@@ -71,12 +71,18 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
         self.chat_button.place(relx=1, rely=1, x=-25, y=-27, anchor='se')
         self.show_home()
         self._fit_job = self.after(120, self._poll_layout)
+        self._p1_notice_job=self.after(10000,self._p1_notices)
+
+    def _p1_notices(self):
+        self._refresh_notice_badge()
+        if self.winfo_exists():self._p1_notice_job=self.after(10000,self._p1_notices)
 
     def _poll_layout(self):
         self._fit_page()
         self._fit_job = self.after(120, self._poll_layout)
 
     def destroy(self):
+        if getattr(self,'_p1_notice_job',None):self.after_cancel(self._p1_notice_job)
         self._destroy_assistant()
         self._close_account_menu()
         if getattr(self,'_reset_job',None) is not None:

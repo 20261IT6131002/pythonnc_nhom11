@@ -7,7 +7,6 @@ from hotel.views.admin.settings import AdminSettingsMixin
 from hotel.views.screens.rooms import RoomsScreenMixin
 from hotel.views.screens.customers import CustomersScreenMixin
 from hotel.views.screens.services import ServicesScreenMixin
-from hotel.views.screens.promotions import PromotionsScreenMixin
 from hotel.views.screens.bookings import BookingsScreenMixin
 from hotel.views.screens.billing import BillingScreenMixin
 from hotel.views.screens.admin import AdminScreenMixin
@@ -55,7 +54,7 @@ class _ActionBar(ttk.Frame):
 
 
 class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, RoomsScreenMixin,
-                CustomersScreenMixin, ServicesScreenMixin, PromotionsScreenMixin, BookingsScreenMixin,
+                CustomersScreenMixin, ServicesScreenMixin, BookingsScreenMixin,
                 BillingScreenMixin, AdminScreenMixin, StaffChatScreenMixin, tk.Frame):
     def __init__(self, parent, controller, app):
         super().__init__(parent, bg=BACKGROUND)
@@ -66,8 +65,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.current_tab = 'dashboard'
         self._page_back_stack = []
         self._current_page_callback = None
-        hidden_tabs = ('service_orders',) if self.admin else ('reports', 'users', 'links', 'logs', 'settings', 'refunds')
-        self.tabs = [name for name in TAB_NAMES if name not in hidden_tabs]
+        hidden_tabs = ('service_orders', 'links', 'refunds') if self.admin else ('reports', 'users', 'links', 'logs', 'settings', 'refunds', 'notifications')
+        self.tabs = [name for name in TAB_NAMES if name not in hidden_tabs and (name != 'walkin_booking' or not self.admin)]
         self.nav_buttons = build_sidebar(self, app, self.tabs)
 
         main = tk.Frame(self, bg=BACKGROUND)
@@ -78,8 +77,21 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         self.tree = None
         self.rows = []
         self.render('dashboard')
+        self._p1_poll_job=self.after(10000,self._p1_poll)
+
+    def _p1_poll(self):
+        try:
+            self._refresh_admin_notice_badge()
+            # Never rebuild a form or interrupt a modal dialog.
+            if self.grab_current() is None and getattr(self,'_task_refresh',None):
+                self._task_refresh()
+        except Exception:
+            pass  # transient connection loss; keep current screen
+        finally:
+            if self.winfo_exists():self._p1_poll_job=self.after(10000,self._p1_poll)
 
     def destroy(self):
+        if getattr(self,'_p1_poll_job',None):self.after_cancel(self._p1_poll_job)
         restore_staff_theme(self, self._previous_theme)
         super().destroy()
 
@@ -92,12 +104,24 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         ttk.Button(header, text='← Quay lại', command=self._go_back).pack(side='left')
         ttk.Button(header, text='Đăng xuất', command=lambda: self._leave_workspace(self.app.show_login),
                    style='Danger.TButton').pack(side='right')
-        ttk.Button(header, text='Tài khoản của tôi', command=self.app.account_menu).pack(side='right', padx=8)
-        ttk.Button(header, text='Thông báo', command=lambda: self._safe(lambda: open_center(self, self.c))).pack(
-            side='right')
-        name = self.c.user['name']
+        if not self.admin:
+            ttk.Button(header, text='Tài khoản của tôi', command=self.app.account_menu).pack(side='right', padx=8)
+        self._notice_button = ttk.Button(header, text='Thông báo', command=(lambda: self._on_nav('notifications')) if self.admin else (lambda: self._safe(lambda: open_center(self, self.c))))
+        self._notice_button.pack(side='right', padx=6)
+        if self.admin:
+            self._refresh_admin_notice_badge()
+        name = 'Admin' if self.admin else self.c.user['name']
         caption = name if len(name) <= 24 else f'{name[:23]}…'
         text(header, caption, 10, INK, WHITE, 'bold').pack(side='right', padx=12)
+
+    def _refresh_admin_notice_badge(self, rows=None):
+        try:
+            if rows is None:
+                rows = self.c.notifications()
+            unread = sum(not row['read'] for row in rows)
+            self._notice_button.configure(text=f'Thông báo ({unread})' if unread else 'Thông báo')
+        except Exception:
+            self._notice_button.configure(text='Thông báo')
 
     def _leave_workspace(self, target):
         if messagebox.askyesno('Xác nhận đăng xuất', 'Kết thúc phiên làm việc hiện tại?', parent=self):
@@ -125,6 +149,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             self._admin_booking_advanced = False
         if not self.admin:
             self._desk_advanced = False
+            if tab == 'bookings' and not hasattr(self, '_desk_filter'):
+                self._desk_filter = 'arrivals'
         if tab != self.current_tab:
             self._push_current_page()
             if tab == 'services':
@@ -157,6 +183,9 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
         if tab not in self.tabs:
             raise PermissionError('Trang không thuộc quyền truy cập.')
         self.current_tab = tab
+        self._task_refresh=None
+        if self.admin and tab != 'notifications':
+            self._refresh_admin_notice_badge()
         if self.admin and hasattr(self, '_admin_nav_sync'):
             self._admin_nav_sync(tab)
         self._current_page_callback = lambda tab=tab: self.render(tab)
@@ -170,23 +199,32 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             title = 'Đặt phòng & lưu trú'
         elif self.admin and tab == 'chat':
             title = 'Trợ lý quản trị'
+        if not self.admin and tab == 'bookings':
+            title = 'Nhận phòng / Trả phòng'
+        if not self.admin and tab == 'service_orders':
+            title = 'Dịch vụ khách lưu trú'
         if not self.admin and tab == 'chat':
             title = 'Trợ lý lễ tân'
-        self._page_heading(title, PAGE_DESCRIPTIONS[tab], dashboard=(tab == 'dashboard'))
+        description = PAGE_DESCRIPTIONS[tab]
+        if not self.admin and tab == 'bookings': description = 'Tra cứu mã, kiểm tra thanh toán và thực hiện đúng bước nhận hoặc trả phòng.'
+        self._page_heading(title, description, dashboard=(tab == 'dashboard' and self.admin))
         try:
             if tab == 'dashboard':
                 if self.admin:
                     from hotel.views.admin.admin_workspace import admin_dashboard
                     admin_dashboard(self)
                 else:
-                    from hotel.views.receptionist.frontdesk import dashboard
+                    from hotel.views.receptionist.task_workspace import dashboard
                     dashboard(self)
             elif tab == 'bookings' and self.admin and not getattr(self, '_admin_booking_advanced', False):
                 from hotel.views.admin.admin_workspace import admin_bookings
                 admin_bookings(self)
             elif tab == 'bookings' and not self.admin and not getattr(self,'_desk_advanced',False):
-                from hotel.views.receptionist.frontdesk import bookings
+                from hotel.views.receptionist.task_workspace import bookings
                 bookings(self)
+            elif tab == 'walkin_booking':
+                from hotel.views.receptionist.task_workspace import walkin
+                walkin(self)
             elif tab == 'calendar':
                 self._calendar()
             elif tab == 'reports':
@@ -199,10 +237,9 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
                 if not self.admin:
                     raise PermissionError('Chỉ Admin được quản lý tài khoản.')
                 self._accounts_tab()
-            elif tab == 'links':
-                if not self.admin:
-                    raise PermissionError('Chỉ Admin được duyệt liên kết.')
-                self._links_tab()
+            elif tab == 'notifications':
+                from hotel.views.admin.notifications import render_notifications
+                render_notifications(self)
             elif tab == 'chat':
                 self._chat()
             elif tab == 'customers':
@@ -210,7 +247,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             elif tab == 'services':
                 self._services_tab()
             elif tab == 'service_orders':
-                self._service_orders_tab()
+                from hotel.views.receptionist.task_workspace import services
+                services(self)
             else:
                 self._table_tab(tab)
         except Exception as exc:
@@ -244,8 +282,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
     def _table_tab(self, tab):
         loaders = {'customers': lambda: self.c.search_customers(getattr(self, 'customer_query', '')),
                    'staying': self.c.staying_customers,
-                   'service_orders': lambda: self.c.service_orders(**getattr(self, 'service_order_filters', {})),
-                   'promotions': self.c.promotions}
+                   'service_orders': lambda: self.c.service_orders(**getattr(self, 'service_order_filters', {}))}
         self.rows = loaders[tab]() if tab in loaders else self.c.table(tab)
         panel = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE,
                          highlightthickness=1, padx=16, pady=16)
@@ -290,25 +327,22 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             extra = _ActionBar(panel)
             extra.pack(fill='x', pady=(0, 8))
             self._button(extra, 'Người lưu trú', self._booking_guests)
-            self._button(extra, 'Áp dụng khuyến mãi', self._apply_promotion)
             self._button(extra, 'Thu tiền phòng', self._booking_deposit)
-            self._button(extra, 'Đối soát online', self._review_online_payment, True)
         elif tab == 'staying':
             self._button(bar, 'Danh sách người lưu trú', self._booking_guests, True)
             self._button(bar, 'Dịch vụ & chi phí', self._booking_service_details)
         elif tab == 'service_orders':
             self._button(bar, 'Tạo yêu cầu', self._request_service, True)
+            self._button(bar, 'Xác nhận', lambda: self._service_order_status('confirmed'))
+            self._button(bar, 'Thu đủ tiền', self._collect_service_payment)
+            self._button(bar, 'Bắt đầu phục vụ', lambda: self._service_order_status('in_progress'))
             self._button(bar, 'Hoàn thành', lambda: self._service_order_status('completed'))
             self._button(bar, 'Hủy yêu cầu', lambda: self._service_order_status('cancelled'), danger=True)
             self._button(bar, 'Chi tiết theo đơn', lambda: self._booking_service_details(True))
             ttk.Label(panel, text=f'Đang hiển thị {len(self.rows)} yêu cầu, tối đa 500 dòng theo bộ lọc.').pack(
                 side='bottom', anchor='w', pady=(6, 0))
-        elif tab == 'promotions' and self.admin:
-            self._button(bar, 'Thêm khuyến mãi', self._edit_promotion, True)
-            self._button(bar, 'Sửa / bật tắt', lambda: self._edit_promotion(True))
         elif tab == 'deposits':
             self._button(bar, 'Thu đủ tiền phòng', self._record_deposit, True)
-            self._button(bar, 'Đối soát online', self._review_online_payment, True)
             self._button(bar, 'Xuất phiếu thu PDF', self._deposit_pdf)
             self._button(bar, 'Gửi email phiếu thu', self._deposit_email)
         elif tab == 'invoices':
@@ -348,7 +382,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             table_holder.pack(fill='both', expand=True)
 
             def apply_filter(*_):
-                needle = query_var.get().strip().casefold()
+                from hotel.views.components.presentation import matches
+                needle = query_var.get().strip()
                 st = status_var.get()
                 filtered = []
                 for r in all_rows:
@@ -359,14 +394,13 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
                         elif str(r.get('status', '')) != st:
                             continue
                     if needle:
-                        hay = ' '.join(str(r.get(k, '')) for k in ('code', 'customer', 'room', 'reference', 'reason')).casefold()
-                        if needle not in hay:
+                        if not matches(needle,(r.get(k,'') for k in ('code','customer','room','reference','reason'))):
                             continue
                     filtered.append(r)
                 self.rows = filtered
                 for w in table_holder.winfo_children():
                     w.destroy()
-                self.tree = add_tree(table_holder, TABLE_COLUMNS[tab], self.rows)
+                self.tree = add_tree(table_holder, TABLE_COLUMNS[tab], self.rows,paged=True,selected_id=getattr(self,'_desk_invoice_id',None) if tab=='invoices' else None)
                 count_var.set(f'Hiển thị {len(self.rows)}/{len(all_rows)} dòng')
                 if tab == 'invoices':
                     iid = str(getattr(self, '_desk_invoice_id', ''))
@@ -381,7 +415,7 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
             status_box.bind('<<ComboboxSelected>>', apply_filter)
             apply_filter()
         else:
-            self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows)
+            self.tree = add_tree(panel, TABLE_COLUMNS[tab], self.rows,paged=True,searchable=True)
 
 
 

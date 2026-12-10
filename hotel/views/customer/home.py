@@ -204,6 +204,8 @@ class CustomerHomeMixin:
             card = tk.Frame(grid, bg=WHITE, highlightbackground=EDGE,
                             highlightthickness=1, padx=16, pady=14)
             card.grid(row=i//3, column=i%3, sticky='nsew', padx=6, pady=6)
+            from hotel.views.components.service_media import service_picture
+            service_picture(card,self.c,item,145).pack(fill='x',pady=(0,8))
             text(card, item.get('category') or '', 10, GOLD, WHITE,
                  'bold').pack(anchor='w')
             text(card, item['name'], 15, NAVY, WHITE, 'bold',

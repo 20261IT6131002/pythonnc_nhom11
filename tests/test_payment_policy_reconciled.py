@@ -94,19 +94,24 @@ def test_discount_at_counter(hotel):
     c,f=hotel;c.login('staff','StrongTest123')
     with f() as db:
         db.add(Promotion(code='SAVE20',name='20%',discount_type='percent',value=20,minimum_amount=0,starts_on=hotel_today(),ends_on=hotel_today()+timedelta(days=10),usage_limit=10,active=True));db.commit()
-    v=values();v['promotion_code']='SAVE20';code=c.book(v);bid=c.lookup(code,'0912345678')['id'];assert c.suggested_deposit(bid)==960000
-    c.record_deposit(bid,960000,'cash',send_email=False);c.set_booking_status(bid,'checked_in');inv=c.make_invoice(bid)
+    v=values();v['promotion_code']='SAVE20'
+    with pytest.raises(ValueError, match='khuyến mãi'): c.book(v)
+    with f() as db: assert not db.scalars(select(Booking)).all()
+    code=c.book(values());bid=c.lookup(code,'0912345678')['id'];assert c.suggested_deposit(bid)==1200000
+    c.record_deposit(bid,1200000,'cash',send_email=False);c.set_booking_status(bid,'checked_in');inv=c.make_invoice(bid)
     with f() as db:assert business.invoice_due(db.get(Invoice,inv))==0
+
 
 def test_checkout_only_services_and_fees(hotel):
     from hotel.models.entities import HotelService
     c,f=hotel;c.login('staff','StrongTest123');code=c.book(values());bid=c.lookup(code,'0912345678')['id'];c.record_deposit(bid,1200000,'cash',send_email=False);c.set_booking_status(bid,'checked_in')
     with f() as db:
         service=HotelService(name='Minibar',price=75000,active=True);db.add(service);db.commit();sid=service.id
-    c.add_usage(bid,sid,2);inv=c.make_invoice(bid)
-    with f() as db:assert business.invoice_due(db.get(Invoice,inv))==150000
-    with pytest.raises(ValueError):c.set_booking_status(bid,'checked_out')
-    with f() as db:business.record_payment(db,db.get(Invoice,inv),150000,'cash','',c.user['id'])
+    with pytest.raises(ValueError):c.add_usage(bid,sid,2)
+    oid=c.request_service(bid,sid,2)
+    with pytest.raises(ValueError):c.set_service_order_status(oid,'completed')
+    c.collect_service_payment(oid,150000,'cash');c.set_service_order_status(oid,'completed');inv=c.make_invoice(bid)
+    with f() as db:assert business.invoice_due(db.get(Invoice,inv))==0
     c.set_booking_status(bid,'checked_out')
 
 def test_paid_online_extension_requires_topup(hotel,monkeypatch):

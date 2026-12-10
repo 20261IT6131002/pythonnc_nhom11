@@ -3,7 +3,7 @@ from __future__ import annotations
 import getpass
 from sqlalchemy import select
 from hotel.models.database import Base,engine,SessionLocal
-from hotel.models.entities import User
+from hotel.models.entities import User, Role
 from hotel.services.security import hash_password
 from hotel.services.n1_core import attach_role_and_employee, bootstrap_n1
 from hotel.services.email_schema import migrate_email_columns
@@ -15,6 +15,8 @@ def main():
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         bootstrap_n1(db)
+        if db.scalar(select(User.id).where(User.role == 'admin', User.archived_at.is_(None)).limit(1)):
+            raise SystemExit('GrandStay đã có tài khoản Admin. Không tạo thêm Admin.')
     username=input('Tên đăng nhập admin: ').strip()
     full_name=input('Họ tên: ').strip()
     email=normalize_email(input('Email Admin (bắt buộc để đặt lại mật khẩu): ').strip())
@@ -31,6 +33,9 @@ def main():
     print('Đã gửi OTP đến email Admin; kiểm tra cả Spam.')
     otp = input('Nhập OTP 6 chữ số: ').strip()
     with SessionLocal() as db:
+        db.scalar(select(Role).where(Role.code == 'admin').with_for_update())
+        if db.scalar(select(User.id).where(User.role == 'admin', User.archived_at.is_(None)).limit(1).with_for_update()):
+            raise SystemExit('GrandStay đã có tài khoản Admin. Không tạo thêm Admin.')
         if db.scalar(select(User.id).where((User.username == username) | (User.email == email))):
             raise SystemExit('Tên đăng nhập hoặc email đã tồn tại.')
         consume_otp(db, email, 'register', otp)

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from hotel.models.common import hotel_today
 from tkinter import messagebox, ttk
 from hotel.views import operations_theme
+from hotel.views.components.presentation import display_datetime, display_cell, sort_key, matches, page_slice
 
 
 _CUSTOMER_ROW_BACKGROUNDS = {
@@ -144,10 +145,20 @@ def date_entry(parent, variable, width=16, *, min_date=None, on_select=None, fie
         y = owner.winfo_rooty() + 40
         popup.geometry(f'+{x}+{y}')
 
+    display = tk.StringVar(master=parent, value=display_datetime(variable.get()))
+    trace = variable.trace_add('write', lambda *_: display.set(display_datetime(variable.get())))
     if field:
-        return field(parent, variable, command=open_picker)
-    holder = ttk.Frame(parent)
-    entry = ttk.Entry(holder, textvariable=variable, width=width, state='readonly')
+        holder = field(parent, display, command=open_picker)
+    else:
+        holder = ttk.Frame(parent)
+    def cleanup(event):
+        if event.widget is holder:
+            try: variable.trace_remove('write', trace)
+            except tk.TclError: pass
+    holder.bind('<Destroy>', cleanup, add='+')
+    holder._date_display = display
+    if field: return holder
+    entry = ttk.Entry(holder, textvariable=display, width=width, state='readonly')
     entry.pack(side='left', fill='x', expand=True)
     ttk.Button(holder, text='📅', width=3, command=open_picker).pack(side='left', padx=(4, 0))
     ttk.Button(holder, text='×', width=2, command=lambda: variable.set('')).pack(side='left', padx=(2, 0))
@@ -247,31 +258,91 @@ def form_dialog(parent, title, fields, *, locked_fields=(), validate_fields=None
     return dialog.result
 
 
-def add_tree(parent, columns, rows, height=17, row_key='id'):
-    """columns: sequence (field, title, width). Creates a scrollable Treeview."""
-    wrapper = ttk.Frame(parent)
-    wrapper.pack(fill='both', expand=True, pady=(10, 0))
-    tree = ttk.Treeview(wrapper, columns=[c[0] for c in columns], show='headings', height=height)
-    xscroll = ttk.Scrollbar(wrapper, orient='horizontal', command=tree.xview)
-    yscroll = ttk.Scrollbar(wrapper, orient='vertical', command=tree.yview)
-    tree.configure(xscrollcommand=xscroll.set, yscrollcommand=yscroll.set)
-    tree.grid(row=0, column=0, sticky='nsew')
-    yscroll.grid(row=0, column=1, sticky='ns')
-    xscroll.grid(row=1, column=0, sticky='ew')
-    wrapper.columnconfigure(0, weight=1)
-    wrapper.rowconfigure(0, weight=1)
-    backgrounds = _STAFF_ROW_BACKGROUNDS if operations_theme.is_staff_theme(parent) else _CUSTOMER_ROW_BACKGROUNDS
-    for key, label, width in columns:
-        tree.heading(key, text=label)
-        tree.column(key, width=width, minwidth=min(width, 80), stretch=key in ('customer','name','description','details'), anchor='w')
-    for index, row in enumerate(rows):
-        iid = str(row.get(row_key, index))
-        status = row.get('status')
-        tag = status if status in backgrounds else ('alt' if index % 2 else 'normal')
-        tree.insert('', 'end', iid=iid, values=[pretty(row.get(c[0], '')) for c in columns],
-                    tags=(tag,))
-    for tag, background in backgrounds.items():
-        tree.tag_configure(tag, background=background)
+def table_values(columns,row):
+    return [pretty(display_cell(c[0], row.get(c[0], ''), c[1])) for c in columns]
+
+
+def apply_tree_sort(tree):
+    state=getattr(tree,'_sort_state',None)
+    if not state: return
+    key, reverse=state
+    ids=tree.get_children('')
+    ordered=sorted(ids,key=lambda iid:sort_key(tree.set(iid,key)),reverse=reverse)
+    for index,iid in enumerate(ordered): tree.move(iid,'',index)
+
+
+def add_tree(parent, columns, rows, height=17, row_key='id', *, paged=False, searchable=False, page_size=20, selected_id=None):
+    """Scrollable table. Static lists opt in to pagination; live queues retain all IDs."""
+    wrapper=ttk.Frame(parent); wrapper.pack(fill='both',expand=True,pady=(6,0))
+    tree=ttk.Treeview(wrapper,columns=[c[0] for c in columns],show='headings',height=height)
+    xscroll=ttk.Scrollbar(wrapper,orient='horizontal',command=tree.xview)
+    yscroll=ttk.Scrollbar(wrapper,orient='vertical',command=tree.yview)
+    tree.configure(xscrollcommand=xscroll.set,yscrollcommand=yscroll.set)
+    tree.grid(row=1,column=0,sticky='nsew');yscroll.grid(row=1,column=1,sticky='ns');xscroll.grid(row=2,column=0,sticky='ew')
+    wrapper.columnconfigure(0,weight=1);wrapper.rowconfigure(1,weight=1)
+    backgrounds=_STAFF_ROW_BACKGROUNDS if operations_theme.is_staff_theme(parent) else _CUSTOMER_ROW_BACKGROUNDS
+    rows=list(rows); records=[(str(row.get(row_key,index)),row) for index,row in enumerate(rows)]
+    # All existing business tables use stable row IDs. Read-only aggregate rows use index fallback.
+    tree._sort_state=None; query=tk.StringVar(master=wrapper); page=0
+    size=tk.StringVar(master=wrapper,value=str(page_size)); summary=tk.StringVar(master=wrapper)
+    prev=nxt=None
+    def filtered():
+        needle=query.get().strip()
+        visible=[(iid,row) for iid,row in records if not needle or matches(needle,table_values(columns,row))]
+        if tree._sort_state:
+            key,rev=tree._sort_state; col=next(c for c in columns if c[0]==key)
+            visible.sort(key=lambda item:sort_key(pretty(display_cell(key,item[1].get(key,''),col[1]))),reverse=rev)
+        return visible
+    def redraw(*_, preserve=None):
+        nonlocal page
+        visible=filtered();chosen=preserve or (tree.selection()[0] if tree.selection() else None)
+        if paged:
+            n=int(size.get())
+            if preserve is not None:
+                idx=next((i for i,(iid,_) in enumerate(visible) if iid==preserve),None)
+                if idx is not None:page=idx//n
+            showing,page,pages=page_slice(visible,page,n)
+        else:showing=visible;pages=1
+        tree.delete(*tree.get_children())
+        for index,(iid,row) in enumerate(showing):
+            status=row.get('status');tag=status if status in backgrounds else ('alt' if index%2 else 'normal')
+            tree.insert('','end',iid=iid,values=table_values(columns,row),tags=(tag,))
+        if chosen and tree.exists(chosen):tree.selection_set(chosen);tree.see(chosen)
+        summary.set(f'{len(visible)}/{len(records)} dòng'+(f' · Trang {page+1}/{pages}' if paged else '') if visible else 'Không có dữ liệu phù hợp')
+        if prev is not None:prev.configure(state='normal' if page>0 else 'disabled');nxt.configure(state='normal' if page+1<pages else 'disabled')
+    def heading_click(key):
+        old=tree._sort_state;tree._sort_state=(key,not old[1] if old and old[0]==key else False)
+        for c,title,_ in columns:tree.heading(c,text=title.replace(' (UTC)',' (giờ VN)')+(' ▼' if tree._sort_state[1] else ' ▲' if c==key else '') if c==key else title.replace(' (UTC)',' (giờ VN)'))
+        if paged or searchable:
+            redraw(preserve=tree.selection()[0] if tree.selection() else None)
+        else:apply_tree_sort(tree)
+    for key,title,width in columns:
+        tree.heading(key,text=title.replace(' (UTC)',' (giờ VN)'),command=lambda k=key:heading_click(k))
+        tree.column(key,width=width,minwidth=min(width,70),stretch=key in ('customer','name','description','details'),anchor='e' if key in ('amount','price','estimate','total','paid','due','deposit','payment','net') else 'w')
+    for tag,bg in backgrounds.items():tree.tag_configure(tag,background=bg)
+    if searchable:
+        bar=ttk.Frame(wrapper);bar.grid(row=0,column=0,columnspan=2,sticky='ew',pady=(0,5))
+        ttk.Label(bar,text='Tìm trong bảng').pack(side='left',padx=(0,5));entry=ttk.Entry(bar,textvariable=query);entry.pack(side='left',fill='x',expand=True)
+        ttk.Button(bar,text='Xóa lọc',command=lambda:query.set('')).pack(side='left',padx=4)
+        def reset(*_):
+            nonlocal page
+            page=0;redraw()
+        query.trace_add('write',reset)
+    if paged:
+        bar=ttk.Frame(wrapper);bar.grid(row=3,column=0,columnspan=2,sticky='ew',pady=(5,0))
+        ttk.Label(bar,textvariable=summary).pack(side='left')
+        def move(delta):
+            nonlocal page
+            page+=delta;redraw()
+        nxt=ttk.Button(bar,text='Sau ›',command=lambda:move(1));nxt.pack(side='right')
+        prev=ttk.Button(bar,text='‹ Trước',command=lambda:move(-1));prev.pack(side='right',padx=3)
+        combo=ttk.Combobox(bar,textvariable=size,values=('10','20','50'),state='readonly',width=4);combo.pack(side='right',padx=4)
+        def resize_page(*_):
+            nonlocal page
+            page=0;redraw(preserve=tree.selection()[0] if tree.selection() else None)
+        combo.bind('<<ComboboxSelected>>',resize_page)
+    tree._reveal_row=lambda iid:redraw(preserve=str(iid))
+    redraw(preserve=str(selected_id) if selected_id is not None else None)
     return tree
 
 
@@ -279,7 +350,7 @@ def pretty(value):
     labels = {'pending': 'Chờ xác nhận', 'confirmed': 'Đã xác nhận',
               'checked_in': 'Đang ở', 'checked_out': 'Đã trả phòng',
               'cancelled': 'Đã hủy', 'expired': 'Hết hạn', 'no_show': 'Không đến',
-              'completed': 'Đã hoàn thành',
+              'completed': 'Đã hoàn thành', 'paid':'Đã thanh toán', 'in_progress':'Đang phục vụ',
               'percent': 'Phần trăm', 'fixed': 'Số tiền'}
     if isinstance(value, str) and value in labels:
         return labels[value]

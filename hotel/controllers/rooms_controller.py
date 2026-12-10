@@ -161,6 +161,12 @@ class RoomsControllerMixin:
                      'price': vnd(average_price)}))
             return result
 
+    def mark_room_ready(self, room_id):
+        from hotel.services.operations_p1 import mark_ready
+        with self._session(read_committed=True) as db:
+            actor = self._require_staff(db)
+            mark_ready(db, int(room_id), actor)
+
     def room_map(self, on_date=None):
         day = date.fromisoformat(on_date) if on_date else hotel_today()
         with self._session() as db:
@@ -173,6 +179,7 @@ class RoomsControllerMixin:
                 assigned = [item.room_id for item in booking.room_assignments] or [booking.room_id]
                 for room_id in assigned:
                     by_room.setdefault(room_id, []).append(booking)
+            from hotel.services.operations_p1 import dirty
             result = []
             for room in rooms:
                 candidates = by_room.get(room.id, [])
@@ -180,6 +187,9 @@ class RoomsControllerMixin:
                 status = ('inactive' if not room.active else
                           'occupied' if booking and booking.status == 'checked_in' and day == hotel_today() else
                           'reserved' if booking else 'available')
+                cleaning = dirty(db, room.id)
+                if day == hotel_today() and cleaning and status not in ('inactive','occupied'):
+                    status = 'dirty'
                 image = db.scalar(select(RoomImage.image_url).where(
                     RoomImage.room_type_id == room.room_type_id).order_by(
                         RoomImage.sort_order, RoomImage.id).limit(1))
@@ -187,7 +197,7 @@ class RoomsControllerMixin:
                     'type': room.room_type.name, 'floor': room.floor,
                     'capacity': room.room_type.capacity,
                     'area_sqm': str(room.room_type.area_sqm or 0),
-                    'image_path': image, 'status': status,
+                    'image_path': image, 'status': status, 'needs_cleaning': cleaning,
                     'booking_code': booking.code if booking else '',
                     'customer': booking.customer.full_name if booking else ''}))
             return result

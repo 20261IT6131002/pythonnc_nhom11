@@ -139,7 +139,7 @@ class BillingControllerMixin:
             rows = []
             for b,row in pairs:
                 item = booking_payment.snapshot(b,row)
-                if item['state'] == 'submitted' or (item['state'] == 'expired' and row.status == 'submitted'):
+                if item['state'] == 'submitted' or (row.method=='vnpay' and row.reference and row.status=='rejected' and not row.review_note.startswith('VNPay xác nhận giao dịch lỗi.')) or item['state']=='late_received':
                     item['customer'] = b.customer.full_name
                     rows.append(item)
             return rows
@@ -172,6 +172,7 @@ class BillingControllerMixin:
             return result
 
     def make_invoice(self, booking_id):
+        self.expire_services()
         with self._session(read_committed=True) as db:
             actor = self._require_staff(db)
             return business.ensure_invoice(db, self._must(db, Booking, booking_id), actor).id
@@ -339,6 +340,7 @@ class BillingControllerMixin:
                 'refund_total': vnd(refund_total),
                 'net_paid': vnd(net_paid),
                 'due': vnd(due),
+                'due_raw': str(due),
                 'is_paid': due == 0,
                 'status': 'Đã thanh toán đủ' if due == 0 else f'Còn thiếu {vnd(due)}',
                 'deposits': deposits,
@@ -441,9 +443,14 @@ class BillingControllerMixin:
                         date=hotel_local_time(timestamp).strftime('%Y-%m-%d %H:%M') if timestamp else ''))
                 for d in b.deposits:
                     add('deposit', d.id, d.amount, d.method, d.status, d.created_at, d.reference)
+                from hotel.models.entities import ServicePayment, ServiceOrder
+                receipts=db.execute(select(ServicePayment,ServiceOrder).join(ServiceOrder,ServiceOrder.id==ServicePayment.order_id).where(ServiceOrder.booking_id==b.id,ServicePayment.state=='paid')).all()
+                posted={r.invoice_payment_id for r,_ in receipts if r.invoice_payment_id is not None}
                 if b.invoice:
                     for p in b.invoice.payments:
-                        add('payment', p.id, p.amount, p.method, 'recorded', p.created_at, p.reference)
+                        if p.id not in posted:add('payment', p.id, p.amount, p.method, 'recorded', p.created_at, p.reference)
+                for receipt, order in receipts:
+                    add('service', order.id, receipt.amount, receipt.method, 'recorded', receipt.paid_at, receipt.reference or f'DV-{order.id}')
                 for r in b.refunds:
                     add('refund', r.id, r.amount, r.method, r.status, r.created_at)
                 # A verified request with linked receipt is already represented by the deposit.

@@ -219,6 +219,9 @@ def delete_service(db, actor_id, service):
         if db.scalar(select(model.id).where(model.service_id == service.id).limit(1)) is not None:
             raise ValueError('Dịch vụ đã có yêu cầu hoặc phát sinh chi phí. Hãy ngừng cung cấp để giữ lịch sử.')
     db.execute(delete(ServiceCategoryAssignment).where(ServiceCategoryAssignment.service_id == service.id))
+    from hotel.models.service_presentation import ServicePhoto, ServicePresentation
+    db.execute(delete(ServicePhoto).where(ServicePhoto.service_id == service.id))
+    db.execute(delete(ServicePresentation).where(ServicePresentation.service_id == service.id))
     db.execute(delete(ServiceDetails).where(ServiceDetails.service_id == service.id))
     db.delete(service)
     log_event(db, actor_id, 'service.delete', service.name)

@@ -18,7 +18,7 @@ STAFF_STATUS = {
     'cancelled': (ops.DANGER_TINT, ops.DANGER), 'expired': (ops.PANEL_TINT, ops.MUTED),
     'no_show': (ops.DANGER_TINT, ops.DANGER),
 }
-PAYMENT = {'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh',
+PAYMENT = {'awaiting':'Chờ thanh toán','submitted':'Chờ kết quả ngân hàng','verified':'Đã xác minh',
            'rejected':'Chưa xác minh','expired':'Hết hạn','cancelled':'Đã hủy',
            'late_received':'Đã nhận tiền đến muộn · liên hệ lễ tân xử lý','late_refunded':'Đã xử lý tiền đến muộn'}
 
@@ -53,7 +53,7 @@ def detail_content(parent, data, row=None):
     tk.Label(box,text='Thanh toán',bg=white,fg=navy,font=(font,12,'bold')).pack(anchor='w',pady=(8,4))
     amounts=[('Tiền phòng đã thu',data.get('deposit'))]
     if data.get('online_payment'):
-        amounts.extend([('Đối soát tiền phòng',PAYMENT.get(data.get('online_payment_state'),'—')),('Tổng tiền phòng',data.get('room_total'))])
+        amounts.extend([('Trạng thái thanh toán',PAYMENT.get(data.get('online_payment_state'),'—')),('Tổng tiền phòng',data.get('room_total'))])
     elif row.get('estimate'): amounts.append(('Tiền phòng dự kiến',row['estimate']))
     if data.get('has_invoice'):
         amounts.extend([('Tổng hóa đơn',data.get('total_amount')),('Còn phải thu',data.get('due'))])

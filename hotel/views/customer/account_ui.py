@@ -1,11 +1,12 @@
 """Customer account workspace. No database writes outside existing controller actions."""
 import re
 import tkinter as tk
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, messagebox
 from datetime import date
 from hotel.models.common import hotel_today
 from hotel.views.customer.theme import BACKGROUND, DEEP, EDGE, FONT, INK, MUTED, NAVY, WHITE, GOLD_LIGHT, solid_button, text
 from hotel.views.components.widget_helpers import error, success, booking_date_entry
+from hotel.views.components.presentation import display_datetime
 from hotel.views.components.booking_detail import display_date, STATUS, PAYMENT
 from hotel.views.components.service_details import show_booking_services
 
@@ -22,7 +23,7 @@ def pair(p,k,v):
     if v is None: return
     r=frame(p,p.cget('bg'));r.pack(fill='x',pady=3)
     text(r,k,10,MUTED,r.cget('bg'),wraplength=180,justify='left').pack(side='left')
-    text(r,str(v),10,NAVY,r.cget('bg'),'bold',wraplength=250,justify='right').pack(side='right')
+    text(r,display_datetime(v),10,NAVY,r.cget('bg'),'bold',wraplength=250,justify='right').pack(side='right')
 def status(p,key):
     bg,fg=STATUS.get(key,(BACKGROUND,MUTED))
     return tk.Label(p,text=LABELS.get(key,key or '—'),bg=bg,fg=fg,font=(FONT,9,'bold'),padx=8,pady=4)
@@ -186,7 +187,7 @@ def bookings(view,code=''):
         view.after_idle(view._fit_page)
     def reset(*_):index[0]=0;draw()
     query.trace_add('write',reset);combo.bind('<<ComboboxSelected>>',reset);draw()
-    action(p,'Liên kết đơn đã đặt tại quầy',view.request_old_history).pack(anchor='w',pady=7);finish(view)
+    finish(view)
 
 def detail(view,code, origin=None):
     if not view.c.user or view.c.user.get('role')!='customer':view.app.show_login();return
@@ -213,15 +214,16 @@ def detail(view,code, origin=None):
     room=frame(cost);room.pack(fill='x');photo(view,room,d,covers(view),85,115);info=frame(room);info.pack(side='left',fill='both',expand=True);heading(info,'Phòng '+str(d['room']),15).pack(anchor='w');note(info,d.get('room_type') or '');pair(info,'Tiền phòng',d.get('room_total'));line(cost)
     data=ledger(view,d['id']) if d.get('id') is not None else None
     if data:
-        for k,label in [('room_total','Tiền phòng'),('service_total','Dịch vụ đã ghi phí'),('discount','Giảm giá'),('paid','Đã thanh toán'),('due','Còn phải trả' if data.get('invoice_id') else 'Còn lại tạm tính')]:pair(cost,label,data.get(k))
+        for k,label in [('room_total','Tiền phòng'),('service_total','Dịch vụ đã ghi phí'),('discount','Điều chỉnh giá lịch sử'),('paid','Đã thanh toán'),('due','Còn phải trả' if data.get('invoice_id') else 'Còn lại tạm tính')]:
+            if k != 'discount' or data.get(k) not in (None, '', '0 ₫', '0 đ', '0 VND', '0'): pair(cost,label,data.get(k))
     else:
         pair(cost,'Tiền phòng đã thu',d.get('deposit'));pair(cost,'Còn phải thu hóa đơn',d.get('due'));pair(cost,'Tiền phòng còn phải thu',d.get('room_balance_due'))
-    if d.get('online_payment'):pair(cost,'Đối soát thanh toán',PAYMENT.get(d.get('online_payment_state'),d.get('online_payment_state')))
+    if d.get('online_payment'):pair(cost,'Trạng thái thanh toán',PAYMENT.get(d.get('online_payment_state'),d.get('online_payment_state')))
     actions=card(p);actions.pack(fill='x',pady=8);buttons=[]
     if state in ('pending','confirmed','checked_in'):buttons.append(('Soạn yêu cầu thay đổi',lambda:change(view,d)))
     if state in ('pending','confirmed'):buttons.append(('Yêu cầu hủy phòng',lambda:cancel_request(view,d['code'])))
     if d.get('id') is not None:buttons.append(('Dịch vụ và chi phí',lambda:call(view,lambda:show_booking_services(view,view.c,d['id']))))
-    if d.get('online_payment'):buttons.append(('Thanh toán / đối soát',lambda:payment(view,d['code'])))
+    if d.get('online_payment'):buttons.append(('Thanh toán',lambda:payment(view,d['code'])))
     if d.get('online_payment_state')=='verified':buttons.append(('Tải phiếu thu',lambda:receipt(view,d['code'])))
     if d.get('has_invoice') and d.get('invoice_id'):buttons.append(('Tải hóa đơn PDF',lambda:invoice(view,d['code'],d['invoice_id'])))
     buttons.append(('Hỗ trợ AI',view.ask))
@@ -274,7 +276,7 @@ def cancel_request(view, code):
         return view.show_lookup(code)
 
     p = workspace(view, 'bookings', 'Yêu cầu hủy phòng',
-                  'Kiểm tra thông tin đơn và chính sách không hoàn tiền trước khi liên hệ lễ tân.',
+                  'Kiểm tra thông tin đơn và chính sách không hoàn tiền trước khi xác nhận hủy.',
                   page='lookup', subpage='cancel')
     if p is None:
         return
@@ -333,7 +335,7 @@ def cancel_request(view, code):
                            anchor='w', justify='left', wraplength=480)
     check.pack(fill='x', anchor='w')
     check.bind('<Configure>', lambda e: check.configure(wraplength=max(100, e.width-32)) if int(check.cget('wraplength')) != max(100, e.width-32) else None)
-    note(box, 'Chỉ soạn và sao chép nội dung. Chưa gửi yêu cầu và chưa hủy đơn.')
+    note(box, 'Xác nhận hủy sẽ giải phóng phòng. Không hoàn lại tiền phòng đã thanh toán.')
     row = frame(box)
     row.pack(fill='x', pady=(8, 0))
     action(row, 'Giữ nguyên đặt phòng', back, False).pack(side='left')
@@ -352,14 +354,14 @@ def cancel_request(view, code):
         if any(fresh.get(k) != d.get(k) for k in ('room', 'checkin', 'checkout', 'room_total', 'online_payment_state')):
             error(view, ValueError('Thông tin đơn đã thay đổi. Vui lòng kiểm tra lại trước khi soạn yêu cầu.'))
             return cancel_request(view, code)
-        message = (f'Mã đặt phòng: {code}\nLoại yêu cầu: Hủy phòng\n'
-                   f"Phòng: {fresh['room']}\nNhận phòng: {fresh['checkin']}\nTrả phòng: {fresh['checkout']}\n"
-                   f'Lý do: {why}\nTôi đã hiểu chính sách không hoàn tiền phòng khi hủy.')
-        view.clipboard_clear()
-        view.clipboard_append(message)
-        success(view, 'Đã sao chép bản nháp yêu cầu hủy. Hãy gửi cho lễ tân qua kênh liên hệ của khách sạn. Đơn chưa bị hủy; chưa gửi vào hệ thống.')
-
-    submit = action(row, 'Sao chép yêu cầu hủy', copy)
+        if not messagebox.askyesno('Xác nhận hủy', 'Hủy đơn này? Tiền phòng đã thanh toán không được hoàn lại.', parent=view):return
+        try:
+            view.c.cancel_own_booking(code,why,True)
+        except Exception as exc:
+            error(view,exc);return
+        success(view,'Đã hủy đặt phòng. Không hoàn tiền phòng.');back()
+        return
+    submit = action(row, 'Xác nhận hủy phòng', copy)
     submit.pack(side='right')
     def refresh(*_):
         ready = acknowledged.get() and bool(reason.get('1.0', 'end-1c').strip())

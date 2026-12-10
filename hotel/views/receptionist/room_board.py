@@ -14,6 +14,7 @@ STATES = {
     'reserved': ('Đã giữ/đặt', WARNING_TINT, WARNING),
     'occupied': ('Đang có khách', PANEL_TINT, ACCENT),
     'inactive': ('Ngừng bán', SIDEBAR, MUTED),
+    'dirty': ('Chờ dọn', WARNING_TINT, WARNING),
 }
 
 def room_board(view):
@@ -69,6 +70,12 @@ def room_board(view):
                 text(card,f"Phòng {r['number']} · {r['type']}",11,NAVY,WHITE,'bold',wraplength=210,justify='left').pack(anchor='w')
                 tk.Label(card,text=label,bg=bg,fg=fg,font=(SEMIBOLD,9),padx=8,pady=4).pack(anchor='w',pady=5)
                 if r.get('booking_code'): text(card,r['customer']+' · '+r['booking_code'],9,INK,WHITE,wraplength=210,justify='left').pack(anchor='w')
+                if r['status']=='dirty':
+                    def clean(room=r):
+                        from tkinter import messagebox
+                        if messagebox.askyesno('Dọn phòng', f"Xác nhận phòng {room['number']} đã dọn sạch?", parent=view):
+                            view.c.mark_room_ready(room['id']);load()
+                    ttk.Button(card,text='Đã dọn xong',style='Accent.TButton',command=lambda fn=clean:view._safe(fn)).pack(anchor='e',pady=5)
                 if r.get('booking_code') or r['status']=='available':
                     ttk.Button(card, text='Chi tiết đơn' if r.get('booking_code') else 'Đặt phòng',
                                style='TButton' if r.get('booking_code') else 'Accent.TButton',

@@ -67,7 +67,7 @@ def front_plan(message, previous=None, today=None):
     p=admin_report_plan(message,today,previous if previous.get('action') in SHARED else None)
     if p and p['action'] in SHARED | {'reply'}:return p
     if p and p['action'] in ('revenue','revenue_compare','revenue_trend','popular_rooms','top_services','top_services_quantity','cancellation_rate','payment_mix'):
-        return {'action':'reply','args':{},'reply':'Báo cáo tổng hợp kinh doanh thuộc phần quản trị. Tôi có thể giúp bạn xem các hóa đơn còn phải thu, thanh toán chờ đối soát hoặc công việc hôm nay.'}
+        return {'action':'reply','args':{},'reply':'Báo cáo tổng hợp kinh doanh thuộc phần quản trị. Tôi có thể giúp bạn xem các hóa đơn còn phải thu, thanh toán chờ kết quả ngân hàng hoặc công việc hôm nay.'}
     return None
 
 def execute_front(db,action,args):
@@ -81,7 +81,7 @@ def execute_front(db,action,args):
         reply=f'Đơn {b.code} – phòng {business.assigned_room_numbers(b)}.\nKhách: {b.customer.full_name} ({b.guests} người).\nNhận phòng: {b.checkin_date:%d/%m/%Y}; trả phòng: {b.checkout_date:%d/%m/%Y}.\nTrạng thái: {statuses.get(state,state)}.'
         request=db.get(BookingPaymentRequest,b.id)
         if request:
-            ps=booking_payment.state(b,request); labels={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác minh','rejected':'Chưa xác minh','expired':'Hết hạn','no_show':'Không đến','cancelled':'Đã hủy'}
+            ps=booking_payment.state(b,request); labels={'awaiting':'Chờ thanh toán','submitted':'Chờ kết quả ngân hàng','verified':'Đã xác minh','rejected':'Chưa xác minh','expired':'Hết hạn','no_show':'Không đến','cancelled':'Đã hủy'}
             reply+=f'\nThanh toán tiền phòng online: {labels.get(ps,ps)}.'
         if b.invoice:
             due=business.invoice_due(b.invoice);reply+=f'\nTổng hóa đơn: {money(b.invoice.total_amount)}. '+(f'Còn phải thu {money(due)}.' if due>0 else 'Đã thanh toán đủ hóa đơn.')
@@ -98,10 +98,10 @@ def execute_front(db,action,args):
         lines=[' • '.join((date.fromisoformat(r[k]).strftime('%d/%m/%Y') if k in ('checkin','checkout') else str(r[k])) for k in fields) for r in rows[:12]]
         return f'{label}: {len(rows)} đơn.\n'+'\n'.join('• '+line for line in lines)+(f'\nCòn {len(rows)-12} đơn khác trong danh sách.' if len(rows)>12 else ''),None
     if action=='desk_today':
-        labels=['Chờ nhận phòng','Đến hạn trả','Đơn chờ xác nhận','Chờ đối soát','Dịch vụ chưa hoàn thành'];values=[len(s[k]) for k in ('arrivals','departures','pending','payments','services')]
+        labels=['Chờ nhận phòng','Đến hạn trả','Đơn chờ xác nhận','Chờ kết quả ngân hàng','Dịch vụ chưa hoàn thành'];values=[len(s[k]) for k in ('arrivals','departures','pending','payments','services')]
         return f'Công việc cần theo dõi hôm nay ({today:%d/%m/%Y}):\n'+'\n'.join(f'• {k}: {v}' for k,v in zip(labels,values))+f'\nHiện có {len(s["staying"])} đơn đang lưu trú.',chart('Công việc lễ tân',labels,values,'việc')
     if action=='desk_staying':return listing(s['staying'],'Khách đang lưu trú',('code','customer','room','checkout'))
-    if action=='desk_payments':return listing([dict(r,state='Cần kiểm tra tiền đến muộn' if r['state']=='expired' else 'Chờ đối soát') for r in s['payments']],'Thanh toán cần đối soát',('code','room','state'))
+    if action=='desk_payments':return listing([dict(r,state='Cần kiểm tra tiền đến muộn' if r['state']=='expired' else 'Chờ kết quả ngân hàng') for r in s['payments']],'Thanh toán chờ kết quả',('code','room','state'))
     if action=='desk_services':return listing(s['services'],'Dịch vụ chưa hoàn thành',('code','room','service','quantity','appointment'))
     if action=='desk_due':
         rows=[]

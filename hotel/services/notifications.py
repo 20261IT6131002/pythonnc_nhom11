@@ -58,16 +58,18 @@ def _after_flush(db, _ctx):
                 _emit(conn,_booking_info(conn,obj.id),key,'Thay đổi lịch lưu trú',f'Lịch mới: {obj.checkin_date:%d/%m/%Y} – {obj.checkout_date:%d/%m/%Y}.')
         elif isinstance(obj,BookingPaymentRequest) and (new or state.attrs.status.history.has_changes()):
             if obj.status=='submitted':
-                _emit(conn,_booking_info(conn,obj.booking_id),key,'Thanh toán chờ đối soát','Có yêu cầu thanh toán cần kiểm tra.',customer=False,email=False)
+                _emit(conn,_booking_info(conn,obj.booking_id),key,'Thanh toán chờ kết quả ngân hàng','Đã mở giao dịch VNPay. Chờ kết quả ngân hàng; không thanh toán lại khi chưa có phản hồi.',customer=False,email=False)
             elif obj.status in ('verified','late_received','rejected'):
                 msg={'verified':'Khoản thanh toán đã được xác nhận.','late_received':'Đã ghi nhận tiền đến muộn; vui lòng liên hệ lễ tân để xử lý.','rejected':'Yêu cầu thanh toán chưa được chấp nhận. Vui lòng kiểm tra lại.'}[obj.status]
                 _emit(conn,_booking_info(conn,obj.booking_id),key,'Cập nhật thanh toán',msg,email=(obj.status!='verified'))
         elif isinstance(obj,ServiceOrder) and (new or state.attrs.status.history.has_changes()):
-            label={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','completed':'Đã hoàn thành','cancelled':'Đã hủy'}.get(obj.status,obj.status)
+            label={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận, vui lòng thanh toán 100% trước khi sử dụng','paid':'Đã thanh toán','in_progress':'Đang phục vụ','completed':'Đã hoàn thành','cancelled':'Đã hủy'}.get(obj.status,obj.status)
+            if obj.status=='cancelled' and 'Hết hạn thanh toán' in (obj.notes or ''): label='Hết hạn thanh toán, đã giải phóng suất'
             _emit(conn,_booking_info(conn,obj.booking_id),key,'Cập nhật dịch vụ',f'{obj.service_name} × {obj.quantity}: {label}.')
         elif new and isinstance(obj,Invoice):
             _emit(conn,_booking_info(conn,obj.booking_id),key,'Đã lập hóa đơn',f'Tổng hóa đơn: {obj.total_amount:,.0f}đ. Vui lòng kiểm tra các khoản đã thanh toán và số tiền còn phải trả.')
         elif new and isinstance(obj,(BookingDeposit,Refund,Payment)):
+            if isinstance(obj,Payment) and db.info.get('service_receipt_transfer'):continue
             bid=obj.booking_id if not isinstance(obj,Payment) else conn.scalar(select(Invoice.booking_id).where(Invoice.id==obj.invoice_id))
             title='Đã nhận tiền phòng' if isinstance(obj,BookingDeposit) else 'Đã ghi nhận hoàn tiền' if isinstance(obj,Refund) else 'Đã ghi nhận thanh toán'
             _emit(conn,_booking_info(conn,bid),key,title,f'Số tiền: {obj.amount:,.0f}đ.',email=False)
@@ -100,6 +102,27 @@ def due_reminders(factory, today=None):
                 # Another app instance created the same reminder.
                 continue
         db.commit()
+
+def checkout_reminders(factory):
+    from hotel.models.entities import SystemSetting
+    from hotel.models.common import hotel_local_time
+    from datetime import time
+    now=hotel_local_time(utc_now())
+    with factory() as db:
+        setting=db.get(SystemSetting,'checkout_time')
+        try: cutoff=time.fromisoformat(setting.value if setting else '12:00')
+        except ValueError: cutoff=time(12)
+        if now.hour*60+now.minute < max(0,cutoff.hour*60+cutoff.minute-120):return
+        for bid in db.scalars(select(Booking.id).where(Booking.status=='checked_in',Booking.checkout_date==now.date())).all():
+            key=f'checkout-remind:{bid}:{now.date().isoformat()}'
+            try:
+                with db.begin_nested():
+                    conn=db.connection()
+                    if conn.scalar(select(Notification.id).where(Notification.event_key==key+':staff')) is not None:continue
+                    _emit(conn,_booking_info(conn,bid),key,'Nhắc trả phòng',f'Đến lịch trả phòng hôm nay trước {cutoff:%H:%M}. Vui lòng kiểm tra dịch vụ và hóa đơn.',email=False)
+            except IntegrityError:continue
+        db.commit()
+
 
 def deliver_one(factory, now=None, transport=None):
     now=now or utc_now(); transport=transport or mailer.send_email_with_attachment
@@ -135,7 +158,10 @@ def run_worker(factory, stop):
     log=logging.getLogger(__name__)
     while not stop.is_set():
         try:
+            from hotel.services.operations_p1 import sweep
+            sweep(factory)
             due_reminders(factory)
+            checkout_reminders(factory)
             for _ in range(10):
                 if stop.is_set() or not deliver_one(factory):break
         except Exception:

@@ -2,6 +2,7 @@
 from datetime import date
 from decimal import Decimal
 import tkinter as tk
+from hotel.views.components.presentation import display_datetime
 from tkinter import ttk, filedialog, messagebox
 from hotel.views.customer.theme import BACKGROUND, WHITE, NAVY, DEEP, INK, MUTED, EDGE, GOLD_LIGHT, FONT, text, solid_button, rounded_field
 from hotel.views.components.widget_helpers import booking_date_entry, refresh_booking_dates, error
@@ -28,7 +29,7 @@ def heading(parent, title, bg=WHITE, size=18):
 def pair(parent, name, value, strong=False):
     row = tk.Frame(parent, bg=WHITE); row.pack(fill='x', pady=3)
     text(row, str(name), 10, MUTED, WHITE, wraplength=180, justify='left').pack(side='left', anchor='w')
-    text(row, str(value), 11 if strong else 10, DEEP if strong else INK, WHITE, 'bold' if strong else 'normal', wraplength=165, justify='right').pack(side='right', anchor='e')
+    text(row, display_datetime(value), 11 if strong else 10, DEEP if strong else INK, WHITE, 'bold' if strong else 'normal', wraplength=165, justify='right').pack(side='right', anchor='e')
 
 
 def steps(parent, active):
@@ -80,12 +81,12 @@ def summary(parent, view, rooms, quote):
     dates = tk.Frame(parent, bg=WHITE); dates.pack(fill='x')
     for i, (caption, key) in enumerate((('Ngày nhận phòng', 'checkin'), ('Ngày trả phòng', 'checkout'))):
         b = tk.Frame(dates, bg=BACKGROUND, padx=10, pady=9); b.grid(row=0, column=i, sticky='ew', padx=3); dates.columnconfigure(i, weight=1)
-        text(b, caption, 10, MUTED, BACKGROUND).pack(anchor='w'); text(b, v[key], 11, NAVY, BACKGROUND, 'bold').pack(anchor='w')
+        text(b, caption, 10, MUTED, BACKGROUND).pack(anchor='w'); text(b, display_datetime(v[key]), 11, NAVY, BACKGROUND, 'bold').pack(anchor='w')
     pair(parent, 'Số đêm lưu trú', len(quote['nights'])); pair(parent, 'Số lượng khách', v['guests']); pair(parent, 'Số phòng đã chọn', len(rooms)); pair(parent, 'Tổng sức chứa', str(sum(r['capacity'] for r in rooms))+' khách'); line(parent)
     for r in rooms:
         pair(parent, f"{r['type']} · P.{r['number']}", money(r['stay_total']))
     line(parent); pair(parent, 'Tổng tiền phòng', money(quote['total']), True)
-    text(parent, 'Trước ưu đãi. Số tiền cuối cùng do hệ thống xác nhận khi tạo đơn.', 10, MUTED, WHITE, wraplength=280, justify='left').pack(anchor='w', pady=(8, 0))
+    text(parent, 'Số tiền cuối cùng do hệ thống xác nhận khi tạo đơn.', 10, MUTED, WHITE, wraplength=280, justify='left').pack(anchor='w', pady=(8, 0))
     tk.Label(parent, text='Thanh toán trực tuyến 100% qua VNPay. Khách chủ động hủy hoặc không đến: không hoàn tiền phòng.', bg=BACKGROUND, fg=DEEP, font=(FONT, 10), padx=10, pady=9, wraplength=280, justify='left').pack(fill='x', pady=10)
 
 
@@ -101,7 +102,7 @@ def begin(view, room):
             view.app.show_login(); return
         account = view.c.user
         view._booking_room = room; view._checkout_ids = ids; view._checkout_code = None; view._checkout_busy = False
-        view._booking_fields = {k: tk.StringVar(master=view, value=str(x or '')) for k, x in dict(name=account['name'], phone=account.get('phone'), email=account.get('email'), guests=count, checkin=start, checkout=end, promotion_code='', notes='').items()}
+        view._booking_fields = {k: tk.StringVar(master=view, value=str(x or '')) for k, x in dict(name=account['name'], phone=account.get('phone'), email=account.get('email'), guests=count, checkin=start, checkout=end, notes='').items()}
         refresh_booking_dates(view._booking_fields['checkin'], view._booking_fields['checkout'])
         view._booking_account = True
         refresh_quote(view)
@@ -174,7 +175,6 @@ def customer(view):
         ttk.Entry(form,textvariable=f[key],state='readonly').pack(fill='x',ipady=6)
     text(form,'Thông tin này được hệ thống lấy từ hồ sơ tài khoản. Cập nhật hồ sơ nếu cần thay đổi.',10,MUTED,WHITE,wraplength=385,justify='left').pack(anchor='w',pady=8)
     line(form);heading(form,'Thông tin lưu trú',size=16)
-    text(form,'Mã khuyến mãi (nếu có)',10,INK,WHITE,'bold').pack(anchor='w',pady=(4,3));rounded_field(form,f['promotion_code']).pack(fill='x')
     text(form,'Yêu cầu đặc biệt / ghi chú (tùy chọn)',10,INK,WHITE,'bold').pack(anchor='w',pady=(10,3))
     notes=tk.Text(form,height=4,wrap='word',font=(FONT,10),fg=INK,bg=BACKGROUND,bd=0,highlightthickness=1,highlightbackground=EDGE);notes.pack(fill='x');notes.insert('1.0',f['notes'].get())
     def save_notes(): f['notes'].set(notes.get('1.0','end-1c'))
@@ -199,7 +199,7 @@ def submit(view):
         v=values(view);rooms,q=refresh_quote(view);ids=view._checkout_ids
         detail='\n'.join(f"{r['day']}: {money(r['amount'])}" for r in q['nights'][:14])
         if len(q['nights'])>14: detail+='\n…'
-        if not messagebox.askyesno('Kiểm tra giá phòng',f"{detail}\nTổng tiền phòng: {money(q['total'])}\nMã ưu đãi (nếu có) sẽ được kiểm tra trước thanh toán.\nKhách chủ động hủy hoặc không đến: không hoàn lại tiền phòng đã thanh toán.\nBạn đồng ý và tiếp tục?",parent=view): return
+        if not messagebox.askyesno('Kiểm tra giá phòng',f"{detail}\nTổng tiền phòng: {money(q['total'])}\nKhách chủ động hủy hoặc không đến: không hoàn lại tiền phòng đã thanh toán.\nBạn đồng ý và tiếp tục?",parent=view): return
         v.update(room_id=ids[0],nightly_price=str(q['average']),total=str(q['total']))
         if len(ids)>1: v['room_ids']=ids.copy()
         code=view.c.book(v,online_payment=True);view._checkout_code=code
@@ -234,7 +234,9 @@ def completed(view, code, item):
     p=page(view,4,'Đặt phòng thành công!', 'Giao dịch thanh toán đã được hệ thống xác minh.')
     box=card(p);box.pack(fill='x',padx=65)
     tk.Label(box,text='✓',fg=WHITE,bg=GREEN,font=(FONT,23,'bold'),width=3,pady=7).pack(pady=(0,10))
-    heading(box,'Xác nhận đặt phòng',size=21);line(box)
+    heading(box,'Đặt phòng đã tự động xác nhận',size=21);line(box)
+    text(box,f"Mã đặt phòng: {code}  |  Phòng: {live['room']}",17,DEEP,WHITE,'bold',wraplength=650).pack(anchor='w',pady=8)
+    text(box,'Không cần lễ tân duyệt lại. Xuất trình mã đặt phòng khi đến nhận phòng.',10,MUTED,WHITE,wraplength=650).pack(anchor='w',pady=3)
     try: booking=view.c.lookup(code)
     except Exception: booking={}
     meta=tk.Frame(box,bg=BACKGROUND,padx=9,pady=10);meta.pack(fill='x')

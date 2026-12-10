@@ -6,6 +6,7 @@ from hotel.views.components.report_chart import ReportChart
 from hotel.services.admin_reports import chart
 from tkinter import ttk, filedialog
 from hotel.views.components.widget_helpers import add_tree, date_entry, success
+from hotel.views.components.presentation import display_datetime
 from hotel.views.operations_theme import (BACKGROUND, DANGER, EDGE, INK, MUTED, NAVY,
                                           PANEL_TINT, SUCCESS, WHITE, text)
 
@@ -18,7 +19,7 @@ class AdminReportsMixin:
         filters = ttk.Frame(filter_panel)
         filters.pack(fill='x')
         today = hotel_today()
-        start = tk.StringVar(value=str(today.replace(day=1)))
+        start = tk.StringVar(value=str(today-timedelta(days=29)))
         end = tk.StringVar(value=str(today))
         ttk.Label(filters, text='Từ ngày').pack(side='left', padx=(0, 7))
         date_entry(filters, start, 15).pack(side='left', padx=(0, 12))
@@ -35,8 +36,10 @@ class AdminReportsMixin:
             else:
                 start.set((today - timedelta(days=days-1)).isoformat())
             self._safe(load)
-        for label,days in [('Hôm nay',1),('7 ngày',7),('30 ngày',30),('Tháng này',0),('Năm nay',-1),('12 tháng',365)]:
+        for label,days in [('Hôm nay',1),('7 ngày',7),('30 ngày',30),('Tháng này',0),('Năm nay',-1)]:
             ttk.Button(quick,text=label,command=lambda n=days:set_period(n)).pack(side='left',padx=(0,5))
+        period_label=ttk.Label(filter_panel,text='');period_label.pack(anchor='w',pady=(6,0))
+        loaded=[None]
         kpi_frame = tk.Frame(self.body, bg=BACKGROUND)
         kpi_frame.pack(fill='x', pady=(10, 8))
         ops_frame = tk.Frame(self.body, bg=WHITE, highlightbackground=EDGE, highlightthickness=1, padx=12, pady=8)
@@ -61,17 +64,18 @@ class AdminReportsMixin:
             d1,d2=date.fromisoformat(start.get()),date.fromisoformat(end.get())
             if d1>d2 or (d2-d1).days>732:raise ValueError('Chọn khoảng báo cáo hợp lệ, tối đa 733 ngày.')
             rep = self.c.comprehensive_financial_report(start.get(), end.get())
+            loaded[0]=(start.get(),end.get())
+            period_label.configure(text=f'Đang xem: {display_datetime(start.get())} – {display_datetime(end.get())} · Giờ Việt Nam')
             self._draw_report_charts(tab_chart,rep,d1,d2)
 
             for child in kpi_frame.winfo_children():
                 child.destroy()
 
             cards = [
-                ('Thu thanh toán', rep['payments_total'], f"{rep['payments_count']} GD hóa đơn"),
-                ('Tiền phòng thu trước', rep['deposits_total'], f"{rep['deposits_count']} GD thu trước"),
-                ('Tiền đã hoàn lại', rep['refunds_total'], f"{rep['refunds_count']} GD hoàn"),
-                ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng thu trừ hoàn tiền'),
-                ('Công nợ còn thiếu', rep['total_due'], f"{rep['invoices_count']} HĐ trong kỳ"),
+                ('THỰC THU THUẦN', rep['net_revenue'], 'Tổng tiền thực nhận sau điều chỉnh lịch sử'),
+                ('Tiền phòng đã thu', rep['deposits_total'], f"{rep['deposits_count']} GD thu tiền phòng"),
+                ('Dịch vụ & khoản thu thêm', rep['payments_total'], f"{rep['payments_count']} giao dịch"),
+                ('Còn phải thu', rep['total_due'], f"Công nợ của {rep['invoices_count']} hóa đơn trong kỳ"),
             ]
 
             for idx, (label, val, note) in enumerate(cards):
@@ -90,6 +94,8 @@ class AdminReportsMixin:
 
             for child in ops_frame.winfo_children():
                 child.destroy()
+            if rep['chart_data']['refunds']:
+                text(ops_frame,'Điều chỉnh tiền đã hoàn trong lịch sử: '+rep['refunds_total'],9,MUTED,WHITE).grid(row=1,column=0,columnspan=4,sticky='w',pady=3)
             ops = rep.get('operations', {})
             ops_items = [
                 f"Đơn tạo mới: {ops.get('total_bookings', 0)}",
@@ -109,23 +115,23 @@ class AdminReportsMixin:
                        ('customer', 'Khách hàng', 150), ('amount', 'Số tiền', 130),
                        ('method', 'Hình thức', 110), ('date', 'Thời gian', 135),
                        ('reference', 'Chi tiết / Ghi chú', 190)]
-            add_tree(tab_tx, tx_cols, rep['transactions'])
+            add_tree(tab_tx, tx_cols, rep['transactions'],height=9,paged=True,searchable=True)
 
             # Tab 2: Loại phòng
             for c in tab_rooms.winfo_children():
                 c.destroy()
             room_cols = [('name', 'Loại phòng', 160), ('count', 'Số lượt thuê', 90),
-                         ('room_amount', 'Doanh thu phòng', 150),
-                         ('services_amount', 'Doanh thu dịch vụ', 150),
+                         ('room_amount', 'Giá trị phòng trên HĐ', 150),
+                         ('services_amount', 'Giá trị DV trên HĐ', 150),
                          ('total', 'Tổng cộng', 160)]
-            add_tree(tab_rooms, room_cols, rep['room_types'])
+            add_tree(tab_rooms, room_cols, rep['room_types'],height=9,paged=True,searchable=True)
 
             # Tab 3: Dịch vụ phổ biến
             for c in tab_services.winfo_children():
                 c.destroy()
             svc_cols = [('name', 'Tên dịch vụ', 240), ('quantity', 'Số lượng sử dụng', 140),
-                        ('amount', 'Doanh thu dịch vụ', 180)]
-            add_tree(tab_services, svc_cols, rep.get('top_services', []))
+                        ('amount', 'Giá trị sử dụng', 180)]
+            add_tree(tab_services, svc_cols, rep.get('top_services', []),height=9,paged=True,searchable=True)
 
             # Tab 4: Phương thức
             for c in tab_methods.winfo_children():
@@ -133,11 +139,17 @@ class AdminReportsMixin:
             method_cols = [('name', 'Phương thức thanh toán', 180),
                            ('payment', 'Thu thanh toán', 140),
                            ('deposit', 'Thu tiền phòng', 140),
-                           ('refund', 'Chi hoàn tiền', 140),
                            ('net', 'Thực thu thuần', 150)]
+            if rep['chart_data']['refunds']:
+                method_cols.insert(-1,('refund','Điều chỉnh lịch sử',140))
             add_tree(tab_methods, method_cols, rep['methods'])
 
+        def validate_export():
+            if loaded[0] != (start.get(),end.get()):
+                raise ValueError('Khoảng ngày đã thay đổi. Nhấn Xem báo cáo trước khi xuất.')
+
         def export_comprehensive():
+            validate_export()
             path = filedialog.asksaveasfilename(
                 parent=self, defaultextension='.pdf',
                 initialfile=f"bao_cao_tai_chinh_{start.get()}_{end.get()}.pdf",
@@ -147,6 +159,7 @@ class AdminReportsMixin:
                 success(self, 'Đã xuất Báo cáo tài chính toàn diện PDF:\n' + path)
 
         def export_excel():
+            validate_export()
             path = filedialog.asksaveasfilename(parent=self, defaultextension='.xlsx',
                 initialfile=f'bao_cao_{start.get()}_{end.get()}.xlsx', filetypes=[('Excel','*.xlsx')])
             if path:
@@ -154,6 +167,7 @@ class AdminReportsMixin:
                 success(self, 'Đã xuất báo cáo Excel.')
 
         def export_basic():
+            validate_export()
             path = filedialog.asksaveasfilename(
                 parent=self, defaultextension='.pdf',
                 initialfile=f"bao_cao_doanh_thu_{start.get()}_{end.get()}.pdf",
@@ -174,16 +188,18 @@ class AdminReportsMixin:
     def _draw_report_charts(self,parent,rep,start,end):
         for child in parent.winfo_children():child.destroy()
         data=rep['chart_data'];period=f'{start:%d/%m/%Y} – {end:%d/%m/%Y}'
-        options=['Dòng tiền trong kỳ','Xu hướng thực thu','Theo phương thức thanh toán']
+        options=['Xu hướng thực thu','Dòng tiền trong kỳ','Theo phương thức thanh toán']
         selected=tk.StringVar(value=options[0]);bar=ttk.Frame(parent);bar.pack(fill='x')
         ttk.Combobox(bar,textvariable=selected,values=options,state='readonly',width=32).pack(side='left')
         ttk.Label(bar,text=period).pack(side='right')
         holder=ttk.Frame(parent);holder.pack(fill='both',expand=True,pady=6)
         def draw(*_):
             for child in holder.winfo_children():child.destroy()
-            if selected.get()==options[0]:
-                d=chart('Dòng tiền trong kỳ',['Thanh toán','Thu trước','Hoàn ngoại lệ/lịch sử','Thực thu thuần'],[data['payments'],data['deposits'],-data['refunds'] if data['refunds'] else 0,data['net']],'đ',subtitle='Thu trừ hoàn tiền; không phải doanh thu kế toán')
-            elif selected.get()==options[1]:
+            if selected.get()==options[1]:
+                labels=['Tiền phòng','Dịch vụ & khoản thu thêm'];values=[data['deposits'],data['payments']]
+                if data['refunds']:labels.append('Điều chỉnh lịch sử');values.append(-data['refunds'])
+                d=chart('Dòng tiền trong kỳ',labels,values,'đ',subtitle='Các khoản thực nhận; không phải giá trị hóa đơn')
+            elif selected.get()==options[0]:
                 labels,values=period_series(data['daily_net'],start,end)
                 d=chart('Thực thu theo thời gian',labels,values,'đ','line',subtitle=period)
             else:

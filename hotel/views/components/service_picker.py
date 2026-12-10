@@ -34,7 +34,7 @@ def bind_service_table(tree, open_item):
     return open_selection
 
 
-def pick_service(parent, bookings, services):
+def pick_service(parent, bookings, services, controller=None):
     groups = {}
     for row in sorted(services, key=lambda item: (service_search_key(item['category']),
                                                  service_search_key(item['name']))):
@@ -102,6 +102,20 @@ def pick_service(parent, bookings, services):
                    if column[0] in ('name', 'unit', 'price_label')]
         tree = add_tree(body, columns, groups[category], height=9)
         show_table(tree, 'Chọn dịch vụ', finish)
+        detailbar=ttk.Frame(body);detailbar.pack(fill='x',pady=5)
+        preview = ttk.Label(detailbar, text='Chọn một dịch vụ để xem mô tả và điều kiện.', wraplength=410, justify='left')
+        preview.pack(side='left',fill='x',expand=True)
+        def open_detail():
+            if controller and tree.selection():
+                from hotel.views.components.service_media import presentation_dialog
+                presentation_dialog(dialog,controller,by_id[tree.selection()[0]],edit=False)
+                if dialog.winfo_exists():dialog.grab_set()
+        if controller:ttk.Button(detailbar,text='Ảnh & chi tiết',command=open_detail).pack(side='right')
+        def details(_event=None):
+            if tree.selection():
+                item = by_id[tree.selection()[0]]
+                preview.configure(text=' • '.join(filter(None,[item.get('description'),item.get('location'),item.get('hours'), 'Cần hẹn trước' if item.get('requires_schedule') else 'Không giới hạn suất theo lịch'])))
+        tree.bind('<<TreeviewSelect>>',details,add='+')
 
     def list_categories():
         clear_body()

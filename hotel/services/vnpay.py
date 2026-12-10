@@ -76,6 +76,7 @@ def build_payment_url(
     expire_at_utc=None,
     txn_ref: str | None = None,
     ip_addr: str = '127.0.0.1',
+    order_info: str | None = None,
 ) -> tuple[str, str]:
     cfg = config()
     if not (cfg['tmn_code'] and cfg['hash_secret']):
@@ -90,11 +91,11 @@ def build_payment_url(
         if exp_vn <= now_vn:
             raise ValueError('Đơn giữ phòng đã hết hạn thanh toán.')
         if (exp_vn - now_vn).total_seconds() < 60:
-            exp_vn = now_vn + timedelta(minutes=1)
+            raise ValueError('Thời gian giữ phòng còn dưới một phút. Vui lòng không mở giao dịch mới.')
     else:
         exp_vn = now_vn + timedelta(minutes=15)
 
-    ref = str(txn_ref or f'{booking_code}-{uuid4().hex[:6].upper()}').strip()
+    ref = str(txn_ref or f'{booking_code}-{now_vn:%Y%m%d%H%M%S}-{uuid4().hex[:12].upper()}').strip()
     params = {
         'vnp_Version': '2.1.0',
         'vnp_Command': 'pay',
@@ -103,7 +104,7 @@ def build_payment_url(
         'vnp_CurrCode': 'VND',
         'vnp_BankCode': 'VNBANK',
         'vnp_TxnRef': ref,
-        'vnp_OrderInfo': f'Thanh toan dat phong {booking_code}',
+        'vnp_OrderInfo': order_info or f'Thanh toan dat phong {booking_code}',
         'vnp_OrderType': 'other',
         'vnp_Locale': 'vn',
         'vnp_ReturnUrl': return_url,
@@ -144,8 +145,10 @@ def verify_return_params(params: dict) -> dict:
         raise ValueError('Số tiền phản hồi từ VNPay không hợp lệ.') from exc
     return {
         'valid': True,
-        'success': (resp == '00' and txn_status in ('00', '')),
+        'success': (resp == '00' and txn_status == '00'),
         'response_code': resp,
+        # Retry only on an authenticated, explicitly failed transaction.
+        'definitive_failure': txn_status == '02' and resp in ('09','10','11','12','13','24','51','65','75','79'),
         'transaction_status': txn_status,
         'message': response_message(resp),
         'txn_ref': flat.get('vnp_TxnRef', '').strip(),
@@ -239,3 +242,12 @@ class VNPayCallbackServer:
             server.server_close()
         except Exception:
             pass
+
+
+def claim_transaction(db, key, reference):
+    """Reserve gateway transaction atomically in the same transaction as its receipt."""
+    from sqlalchemy.exc import IntegrityError
+    from hotel.models.gateway_receipt import GatewayReceipt
+    db.add(GatewayReceipt(key=key,reference=reference))
+    try: db.flush()
+    except IntegrityError as exc: raise ValueError('Giao dịch VNPay đã được ghi nhận.') from exc

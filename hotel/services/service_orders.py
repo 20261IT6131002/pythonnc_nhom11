@@ -11,9 +11,10 @@ from hotel.models.entities import (Booking, BookingPromotion, Customer, HotelSer
 from hotel.repositories.services import ServiceRepository
 from hotel.services.business import effective_booking_status, log_event
 from hotel.services.catalog import checked_name, positive_int
+from hotel.services.operations_p1 import deadline_label
 
 
-OPEN_STATUSES = ('pending', 'confirmed')
+OPEN_STATUSES = ('pending', 'confirmed', 'paid', 'in_progress')
 CANCEL_NOTICE = timedelta(hours=1)
 
 
@@ -25,7 +26,7 @@ def local_timestamp(value):
 
 def order_filters(query='', status='', date_from='', date_to=''):
     query = checked_name(query, 0, 160)
-    if status not in ('', 'open', 'pending', 'confirmed', 'completed', 'cancelled'):
+    if status not in ('', 'open', 'pending', 'confirmed', 'paid', 'in_progress', 'completed', 'cancelled'):
         raise ValueError('Trạng thái yêu cầu dịch vụ không hợp lệ.')
     bounds = []
     for value, day_time in ((date_from, time.min), (date_to, time.max)):
@@ -53,12 +54,13 @@ def booking_details(db, booking, actor_id):
     usages = repo.booking_usages(booking.id)
     linked_usage_ids = {order.usage_id for order in orders if order.usage_id is not None}
     rows = [{'id': f'order-{order.id}', 'source': f'Yêu cầu #{order.id}',
-             'service': order.service_name, 'quantity': order.quantity,
+             'service': order.service_name, 'service_id': order.service_id, 'quantity': order.quantity,
              'unit_price': order.unit_price, 'amount': order.unit_price * order.quantity,
+             'payment_deadline': deadline_label(db, order),
              'status': order.status, 'created_at': local_timestamp(order.created_at),
              'scheduled_at': str(order.scheduled_at or ''), 'notes': order.notes} for order in orders]
     rows.extend({'id': f'usage-{usage.id}', 'source': 'Phát sinh trực tiếp',
-                 'service': usage.service.name, 'quantity': usage.quantity,
+                 'service': usage.service.name, 'service_id': usage.service_id, 'quantity': usage.quantity,
                  'unit_price': usage.unit_price, 'amount': usage.unit_price * usage.quantity,
                  'status': 'completed', 'created_at': local_timestamp(usage.created_at),
                  'scheduled_at': '', 'notes': ''} for usage in usages if usage.id not in linked_usage_ids)
@@ -68,6 +70,11 @@ def booking_details(db, booking, actor_id):
     from hotel.services.business import assigned_room_numbers, invoice_due, room_charge, stay_fees
     from hotel.services.finance import booking_net_paid
     paid = booking_net_paid(booking)
+    from hotel.services.service_payment import unposted
+    receipts = db.execute(unposted(db, booking.id)).all()
+    advance = sum((p.amount for p, o in receipts if o.status == 'completed'), Decimal('0'))
+    prepaid_open = sum((p.amount for p,o in receipts if o.status != 'completed'), Decimal('0'))
+    if booking.invoice is None: paid += advance
     invoice = booking.invoice
     if invoice is not None:
         room_total, service_total, discount = invoice.room_amount, invoice.services_amount, invoice.discount_amount
@@ -84,7 +91,7 @@ def booking_details(db, booking, actor_id):
     return {'booking_id': booking.id, 'code': booking.code, 'room': assigned_room_numbers(booking),
             'customer': booking.customer.full_name, 'status': effective_booking_status(booking),
             'rows': rows, 'room_total': room_total, 'service_total': service_total,
-            'open_total': open_total, 'discount': discount, 'total': total, 'paid': paid,
+            'open_total': open_total, 'prepaid_open':prepaid_open, 'discount': discount, 'total': total, 'paid': paid,
             'due': due, 'invoice_id': invoice.id if invoice else None}
 
 
@@ -191,9 +198,11 @@ def schedule_interval(booking, details, start, checkout_time='12:00'):
 
 
 def request_service(db, booking_id, service_id, quantity, actor_id, *, room_number=None,
-                    scheduled_at='', notes='', request_token=None):
-    require_request_access(db.get(User, actor_id))
+                    scheduled_at='', notes='', request_token=None, expected_price=None, _commit=True):
     booking = locked_booking(db, booking_id)
+    actor = authorize_booking(db, booking, actor_id)
+    if actor.role not in ('customer', 'receptionist'):
+        raise PermissionError('Chỉ khách hàng hoặc lễ tân được đăng ký dịch vụ.')
     token = checked_name(request_token or uuid4().hex, 1, 64)
     previous = db.scalar(select(ServiceOrder).where(ServiceOrder.request_token == token).with_for_update())
     quantity = positive_int(quantity, 1, 1000)
@@ -222,8 +231,15 @@ def request_service(db, booking_id, service_id, quantity, actor_id, *, room_numb
         raise ValueError('Dịch vụ không tồn tại hoặc đã ngừng cung cấp.')
     details = db.scalar(select(ServiceDetails).where(ServiceDetails.service_id == service.id).with_for_update())
     checkout_setting = db.get(SystemSetting, 'checkout_time')
-    start, end = schedule_interval(booking, details, start,
-                                  checkout_setting.value if checkout_setting else '12:00')
+    if service.price * quantity > Decimal('9999999999.99'):
+        raise ValueError('Tổng tiền dịch vụ vượt giới hạn lưu trữ.')
+    if expected_price is not None and Decimal(str(expected_price)) != service.price:
+        raise ValueError('Giá dịch vụ đã thay đổi, vui lòng kiểm tra lại.')
+    if start is not None or (details and details.requires_schedule):
+        start, end = schedule_interval(booking, details, start,
+                                      checkout_setting.value if checkout_setting else '12:00')
+    else:
+        end = None
     if end is not None:
         overlapping = db.scalars(select(ServiceOrder).where(
             ServiceOrder.service_id == service.id, ServiceOrder.status.in_(OPEN_STATUSES),
@@ -231,7 +247,9 @@ def request_service(db, booking_id, service_id, quantity, actor_id, *, room_numb
             .with_for_update()).all()
         # Check peak occupancy, allowing consecutive appointments in the requested interval.
         events = [(start, quantity), (end, -quantity)]
+        from hotel.services.operations_p1 import expired
         for order in overlapping:
+            if expired(db, order): continue
             events.extend([(max(start, order.scheduled_at), order.quantity),
                            (min(end, order.scheduled_until), -order.quantity)])
         occupied = 0
@@ -241,12 +259,16 @@ def request_service(db, booking_id, service_id, quantity, actor_id, *, room_numb
                 raise ValueError('Khung giờ dịch vụ đã đủ suất phục vụ.')
     order = ServiceOrder(booking_id=booking.id, service_id=service.id, room_number=room_number,
         service_name=service.name, quantity=quantity, unit_price=service.price,
-        status='confirmed', scheduled_at=start, scheduled_until=end,
-        requested_by=actor_id, confirmed_by=actor_id,
+        status='pending' if actor.role=='customer' else 'confirmed', scheduled_at=start, scheduled_until=end,
+        requested_by=actor_id, confirmed_by=None if actor.role=='customer' else actor_id,
         request_token=token, notes=notes)
     db.add(order)
+    if order.status == 'confirmed':
+        from hotel.services.operations_p1 import set_deadline
+        set_deadline(db, order)
     log_event(db, actor_id, 'service.request', booking.code)
-    db.commit()
+    db.flush()
+    if _commit: db.commit()
     return order.id
 
 
@@ -262,13 +284,25 @@ def change_status(db, order_id, status, actor_id):
                       .with_for_update().execution_options(populate_existing=True))
     if order.status == status:
         return order.usage_id
-    if order.status not in OPEN_STATUSES or status not in ('completed', 'cancelled'):
-        raise ValueError('Không được chuyển trạng thái dịch vụ theo yêu cầu.')
+    from hotel.models.entities import ServicePayment
+    payment=db.get(ServicePayment,order.id)
+    transitions={'pending': {'confirmed','cancelled'}, 'confirmed': {'cancelled'},
+                 'paid': {'in_progress','completed'}, 'in_progress': {'completed'}}
+    if status not in transitions.get(order.status,set()):
+        raise ValueError('Phải xác nhận và thanh toán đủ trước khi phục vụ/hoàn thành; không hủy dịch vụ đã thu tiền.')
     require_open_stay(db, booking)
-    # Legacy requests without an appointment still need a way to be cleared.
-    if status == 'cancelled' and order.scheduled_at is not None:
-        if order.scheduled_at - _local_now() < CANCEL_NOTICE:
-            raise ValueError('Chỉ được hủy ít nhất 1 tiếng trước giờ hẹn dịch vụ.')
+    if status=='confirmed':
+        service=db.get(HotelService,order.service_id)
+        if not service or not service.active:raise ValueError('Dịch vụ đã ngừng cung cấp.')
+        if order.scheduled_at and order.scheduled_at<=_local_now():raise ValueError('Giờ hẹn đã qua. Từ chối và tạo yêu cầu mới.')
+        order.confirmed_by=actor_id
+        from hotel.services.operations_p1 import set_deadline
+        set_deadline(db, order)
+    from hotel.services.service_payment import unresolved
+    if status=='cancelled' and unresolved(payment):
+        raise ValueError('Đang chờ kết quả ngân hàng; không thể hủy trước khi có kết quả.')
+    if status in ('in_progress','completed') and (not payment or payment.state!='paid'):
+        raise ValueError('Chưa có giao dịch thanh toán hợp lệ.')
     if status == 'completed':
         usage = ServiceUsage(booking_id=booking.id, service_id=order.service_id,
                              quantity=order.quantity, unit_price=order.unit_price)

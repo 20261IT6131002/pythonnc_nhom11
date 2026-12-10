@@ -124,7 +124,7 @@ def profile(view,p):
         if wide or col:row+=1;col=0
         else:col=1
     actions=a.card(p);actions.pack(fill='x',pady=5);a.heading(actions,'Quản lý tài khoản',15).pack(anchor='w')
-    for i,(caption,fn) in enumerate([('Cập nhật số điện thoại',view.update_phone),('Bảo mật tài khoản',lambda:view.show_account('security')),('Áp dụng mã khuyến mãi',view.apply_customer_promotion),('Liên kết lịch sử tại quầy',view.request_old_history)]):
+    for i,(caption,fn) in enumerate([('Cập nhật số điện thoại',view.update_phone),('Bảo mật tài khoản',lambda:view.show_account('security'))]):
         a.action(actions,caption,fn).pack(anchor='w',pady=3)
     if not user.get('email_verified') and hasattr(view.app,'link_email'):
         def link():view.app.link_email();view.show_account('profile')

@@ -130,6 +130,8 @@ class BookingsControllerMixin:
             email_otp.issue_otp(db, email, 'guest_booking')
 
     def book(self, values, *, online_payment=False):
+        if str(values.get('promotion_code') or '').strip():
+            raise ValueError('GrandStay không áp dụng mã khuyến mãi.')
         start, end = date.fromisoformat(values['checkin']), date.fromisoformat(values['checkout'])
         with self._session(read_committed=True) as db:
             actor, selected_customer = None, None
@@ -170,7 +172,6 @@ class BookingsControllerMixin:
                 checkin=start, checkout=end, guests=catalog.positive_int(values['guests'], 1, 30),
                 notes=values.get('notes', ''), status='pending',
                 actor_id=actor, customer_id=selected_customer,
-                promotion_code=values.get('promotion_code', ''),
                 expected_nightly_price=values.get('nightly_price'), expected_total=values.get('total'), online_payment=not bool(actor))
             if not actor and not self.user:
                 codes = getattr(self, '_guest_payment_codes', set())
@@ -221,20 +222,32 @@ class BookingsControllerMixin:
                 'payment_status': ('Đã thanh toán đủ' if inv_due == 0 else f'Còn thiếu {vnd(inv_due)}') if has_inv else ('Đã thanh toán đủ tiền phòng' if business.room_prepayment_due(db, booking) == 0 else ('Thanh toán một phần' if dep_total > 0 else 'Chưa thanh toán'))
             }
 
+    def cancel_own_booking(self, code, reason, acknowledge=False):
+        if acknowledge is not True or not str(reason).strip() or len(str(reason).strip())>500:
+            raise ValueError('Nhập lý do (tối đa 500 ký tự) và xác nhận chính sách không hoàn tiền.')
+        with self._session(read_committed=True) as db:
+            user=self._require_user(db)
+            if user.role!='customer':raise PermissionError('Chỉ khách hàng được hủy đơn của mình.')
+            b=db.scalar(select(Booking).where(Booking.code==str(code).strip().upper()).with_for_update())
+            if not b or b.customer.user_id!=user.id:raise PermissionError('Không tìm thấy đơn thuộc tài khoản.')
+            if b.status=='cancelled':return
+            if b.status not in ('pending','confirmed'):raise ValueError('Chỉ hủy đơn trước khi nhận phòng.')
+            from hotel.models.entities import BookingPaymentRequest
+            req=db.get(BookingPaymentRequest,b.id)
+            from hotel.services.booking_payment import unresolved
+            if b.status=='pending' and unresolved(req):
+                raise ValueError('Đang có giao dịch ngân hàng chưa có kết quả. Liên hệ lễ tân trước khi hủy.')
+            business.log_event(db,user.id,'booking.customer_cancel',f'{b.code}: {str(reason).strip()}')
+            business.change_booking_status(db,b,'cancelled',user.id)
+
     def set_booking_status(self, booking_id, status, *, enforce_schedule=False, allow_early=False):
         with self._session(read_committed=True) as db:
             actor = self._require_staff(db)
             booking = self._must(db, Booking, booking_id)
-            if enforce_schedule:
-                early_or_late=business.validate_stay_schedule(db, booking, status, allow_early=allow_early)
-                if status=='checked_in' and early_or_late:
-                    if business.local_now().date()<booking.checkin_date:
-                        raise ValueError('Nhận trước ngày đặt: cần đổi ngày nhận và xác nhận giá mới trước.')
-                    business.apply_stay_fee(db,booking,'early_checkin_fee',actor)
-                if status=='checked_out' and booking.invoice:
-                    if business.local_now().date()<booking.checkin_date:
-                        raise ValueError('Ngày trả thực tế không thể trước ngày nhận đã đặt.')
-            business.change_booking_status(db, booking, status, actor)
+            # enforce_schedule retained for compatibility; check-in is always enforced in business.
+            if status == 'checked_out' and enforce_schedule:
+                business.validate_stay_schedule(db, booking, status, allow_early=allow_early)
+            business.change_booking_status(db, booking, status, actor, allow_early=allow_early)
 
     def calendar(self, first_day, days=7):
         start = date.fromisoformat(first_day)

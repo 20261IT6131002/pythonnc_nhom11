@@ -76,7 +76,7 @@ def record_deposit(db: Session, booking: Booking, amount: Decimal | str | float,
     request = db.get(BookingPaymentRequest, booking.id)
     if request and not online_verification:
         if request.status != 'verified':
-            raise ValueError('Đơn online cần thanh toán qua VNPay / Đối soát thanh toán; không thu tại quầy thay thế.')
+            raise ValueError('Đơn online cần thanh toán qua VNPay; không thu tại quầy thay thế.')
         if method != 'bank_transfer':
             raise ValueError('Khoản tiền phòng bổ sung của đơn online phải thu qua ngân hàng.')
     if not online_verification and method == 'vnpay':
@@ -171,6 +171,10 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
         .order_by(Payment.created_at.desc())
     ).all()
 
+    from hotel.services.service_payment import unposted
+    from hotel.models.entities import ServicePayment
+    # Receipts already transferred to invoice payments are excluded here.
+    service_receipts=db.execute(unposted(db).where(ServicePayment.paid_at>=d1_utc, ServicePayment.paid_at<d2_utc)).all()
     # 2. Các khoản đặt cọc
     deposits = db.scalars(
         select(BookingDeposit)
@@ -203,8 +207,11 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
             key = hotel_local_time(record.created_at).date().isoformat()
             daily[key] = daily.get(key, Decimal('0')) + sign * record.amount
 
+    for receipt, order in service_receipts:
+        key=hotel_local_time(receipt.paid_at).date().isoformat()
+        daily[key]=daily.get(key,Decimal('0'))+receipt.amount
     # Tổng tiền
-    payments_total = sum((p.amount for p in payments), Decimal('0'))
+    payments_total = sum((p.amount for p in payments), Decimal('0')) + sum((p.amount for p,_ in service_receipts),Decimal('0'))
     deposits_total = sum((d.amount for d in deposits if d.status in ('paid', 'applied', 'refunded', 'forfeited')), Decimal('0'))
     refunds_total = sum((r.amount for r in refunds if r.status == 'completed'), Decimal('0'))
     gross_revenue = payments_total + deposits_total
@@ -233,6 +240,9 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
         if r.method in methods_data and r.status == 'completed':
             methods_data[r.method]['refund'] += r.amount
 
+    for receipt,_ in service_receipts:
+        m=methods_data.setdefault(receipt.method,{'name':method_labels.get(receipt.method,receipt.method),'payment':Decimal('0'),'deposit':Decimal('0'),'refund':Decimal('0'),'net':Decimal('0')})
+        m['payment']+=receipt.amount
     for m in methods_data.values():
         m['net'] = (m['payment'] + m['deposit']) - m['refund']
 
@@ -274,6 +284,9 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
             'reference': f"Cọc ({d.status}) - {d.reference}",
         })
 
+    for receipt,order in service_receipts:
+        b=db.get(Booking,order.booking_id)
+        transactions.append(dict(id=f'DV-{order.id}',type='Thanh toán dịch vụ',code=b.code,customer=b.customer.full_name,amount=receipt.amount,method=method_labels.get(receipt.method,receipt.method),date=hotel_local_time(receipt.paid_at).strftime('%Y-%m-%d %H:%M'),reference=receipt.reference or ''))
     transactions.sort(key=lambda x: x['date'], reverse=True)
 
     # 5. Thống kê vận hành & dịch vụ phổ biến trong kỳ
@@ -322,7 +335,7 @@ def comprehensive_financial_report(db: Session, date_from: date, date_to: date) 
         'daily_net': daily,
         'date_from': date_from,
         'date_to': date_to,
-        'payments_count': len(payments),
+        'payments_count': len(payments)+len(service_receipts),
         'payments_total': payments_total,
         'deposits_count': sum(d.status in ('paid', 'applied', 'refunded', 'forfeited') for d in deposits),
         'deposits_total': deposits_total,

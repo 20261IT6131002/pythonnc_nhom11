@@ -74,7 +74,8 @@ def send_invoice_notification(invoice: Invoice, pdf_bytes: bytes | None = None,
         f"  - Thời gian: {booking.checkin_date:%d/%m/%Y} đến {booking.checkout_date:%d/%m/%Y}\n"
         f"  - Tiền phòng: {invoice.room_amount:,.0f} VND\n"
         f"  - Tiền dịch vụ: {invoice.services_amount:,.0f} VND\n"
-        f"  - Khuyến mãi: -{invoice.discount_amount:,.0f} VND\n"
+        + (f"  - Điều chỉnh giá lịch sử: -{invoice.discount_amount:,.0f} VND\n" if invoice.discount_amount else "")
+        +
         f"  - TỔNG CỘNG: {invoice.total_amount:,.0f} VND\n"
         f"  - Đã đặt cọc: {deposit_total:,.0f} VND\n"
         f"  - Đã thanh toán: {paid_total:,.0f} VND\n"

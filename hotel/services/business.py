@@ -161,6 +161,8 @@ def log_event(db, actor_id, action, details=''):
     db.add(AuditLog(actor_id=actor_id, action=action, details=str(details)[:300]))
 
 def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkout, guests, notes='', status='pending', actor_id=None, customer_id=None, promotion_code='', expected_nightly_price=None, online_payment=False, expected_total=None):
+    if str(promotion_code or '').strip():
+        raise ValueError('GrandStay không áp dụng mã khuyến mãi.')
     dates_in_order(checkin, checkout)
     name, phone = str(name).strip(), str(phone).strip()
     if len(name) < 2 or not 8 <= len(phone) <= 20:
@@ -198,21 +200,15 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
         checkin_date=checkin, checkout_date=checkout, guests=guests, nightly_price=average_nightly,
         notes=notes.strip()[:1000], status='pending')
     db.add(booking)
-    discount = Decimal('0')
     db.flush()
     db.add(BookingRoom(booking_id=booking.id, room_id=room.id,
                        guests=guests, nightly_price=average_nightly))
     save_nightly_charges(db, booking, [room], checkin, checkout)
-    if str(promotion_code).strip():
-        from hotel.services.promotions import redeem
-
-        db.flush()
-        discount = redeem(db, booking.id, promotion_code, actor_id, commit=False)
     if online_payment:
         from hotel.services.booking_payment import create_request
         db.flush()
-        create_request(db, booking, discount)
-    elif room_charge(booking) - discount == 0:
+        create_request(db, booking)
+    elif room_charge(booking) == 0:
         booking.status = 'confirmed'
     log_event(db, actor_id, 'booking.create', booking.code)
     db.commit()
@@ -223,6 +219,8 @@ def create_booking(db: Session, *, name, phone, email, room_id, checkin, checkou
 def create_multi_room_booking(db: Session, *, name, phone, email, room_ids,
                               checkin, checkout, guests, notes='', status='confirmed',
                               actor_id=None, customer_id=None, promotion_code='', expected_nightly_price=None, online_payment=False, expected_total=None):
+    if str(promotion_code or '').strip():
+        raise ValueError('GrandStay không áp dụng mã khuyến mãi.')
     """Create one booking and reserve every selected room atomically."""
     dates_in_order(checkin, checkout)
     name, phone = str(name).strip(), str(phone).strip()
@@ -277,20 +275,16 @@ def create_multi_room_booking(db: Session, *, name, phone, email, room_ids,
     db.add_all([BookingRoom(booking_id=booking.id, room_id=room.id, guests=room_guest,
                             nightly_price=price.quantize(Decimal('0.01')))
                 for room, room_guest, price in zip(rooms, room_guests, prices)])
-    discount = Decimal('0')
     save_nightly_charges(db, booking, rooms, checkin, checkout)
     if expected_total is not None and money(expected_total)!=room_charge(booking):
         raise ValueError('Giá phòng đã thay đổi. Vui lòng nhận báo giá mới.')
     if expected_nightly_price is not None and money(expected_nightly_price) != booking.nightly_price:
         raise ValueError('Giá phòng đã thay đổi. Vui lòng nhận báo giá mới.')
-    if str(promotion_code).strip():
-        from hotel.services.promotions import redeem
-        discount = redeem(db, booking.id, promotion_code, actor_id, commit=False)
     if online_payment:
         from hotel.services.booking_payment import create_request
         db.flush()
-        create_request(db, booking, discount)
-    elif room_charge(booking) - discount == 0:
+        create_request(db, booking)
+    elif room_charge(booking) == 0:
         booking.status = 'confirmed'
     log_event(db, actor_id, 'booking.create_multi',
               f'{booking.code}: ' + ','.join(room.number for room in rooms))
@@ -298,15 +292,16 @@ def create_multi_room_booking(db: Session, *, name, phone, email, room_ids,
     db.refresh(booking)
     return booking
 
-def change_booking_status(db, booking, new_status, actor_id):
+def change_booking_status(db, booking, new_status, actor_id, *, allow_early=False):
     transitions={'pending':{'confirmed','cancelled'}, 'confirmed':{'checked_in','cancelled','no_show'}, 'checked_in':{'checked_out'}, 'checked_out':set(), 'cancelled':set(), 'no_show':set()}
     from hotel.models.entities import BookingPaymentRequest
     # Recheck status under lock, including requests awaiting actual payment.
     booking = db.scalar(select(Booking).where(Booking.id == booking.id).with_for_update().execution_options(populate_existing=True))
     request = db.scalar(select(BookingPaymentRequest).where(BookingPaymentRequest.booking_id == booking.id).with_for_update())
     if request and new_status in ('confirmed', 'checked_in') and request.status != 'verified':
-        raise ValueError('Cần đối soát thanh toán online trước khi xác nhận đặt phòng.')
-    if request and new_status == 'cancelled' and request.status == 'submitted':
+        raise ValueError('Chờ phản hồi VNPay trước khi xác nhận đặt phòng.')
+    from hotel.services.booking_payment import unresolved
+    if new_status == 'cancelled' and unresolved(request):
         raise ValueError('Đơn đã gửi đối soát; cần lễ tân xử lý khoản tiền trước khi hủy.')
     current_status = effective_booking_status(booking)
     if current_status == 'expired':
@@ -322,6 +317,12 @@ def change_booking_status(db, booking, new_status, actor_id):
         due = room_prepayment_due(db, booking)
         if due > 0:
             raise ValueError(f'Phải thanh toán đủ 100% tiền phòng trước khi xác nhận/nhận phòng. Còn thiếu {due:,.0f} VND.')
+    if new_status == 'checked_in':
+        now = local_now()
+        if not booking.checkin_date <= now.date() < booking.checkout_date:
+            raise ValueError('Chỉ nhận phòng trong khoảng ngày lưu trú đã đặt. Cần đổi lịch trước nếu ngoài khoảng này.')
+        if validate_stay_schedule(db, booking, new_status, now, allow_early=allow_early):
+            apply_stay_fee(db, booking, 'early_checkin_fee', actor_id)
     if new_status == 'no_show' and local_now().date() < booking.checkin_date:
         raise ValueError('Chỉ đánh dấu khách không đến từ ngày nhận phòng trở đi.')
     if new_status == 'checked_out':
@@ -379,8 +380,9 @@ def reschedule_booking(db: Session, booking: Booking, checkin: date, checkout: d
         raise ValueError('Đơn đã chốt hóa đơn, không thể đổi ngày.')
     from hotel.models.entities import BookingPaymentRequest
     request = db.get(BookingPaymentRequest, booking.id)
-    if request and request.status == 'submitted':
-        raise ValueError('Cần đối soát thanh toán trước khi đổi ngày.')
+    from hotel.services.booking_payment import unresolved
+    if unresolved(request):
+        raise ValueError('Chờ kết quả ngân hàng trước khi đổi ngày.')
     room_ids = assigned_room_ids(booking)
     rooms = []
     for room_id in room_ids:
@@ -512,7 +514,7 @@ def ensure_invoice(db,booking,actor_id=None):
     if existing is not None:
         return existing
     outstanding = db.scalar(select(ServiceOrder.id).where(ServiceOrder.booking_id == booking.id,
-        ServiceOrder.status.in_(('pending', 'confirmed'))).limit(1).with_for_update())
+        ServiceOrder.status.in_(('pending', 'confirmed', 'paid', 'in_progress'))).limit(1).with_for_update())
     if outstanding:
         raise ValueError('Còn yêu cầu dịch vụ chưa hoàn thành hoặc hủy; cần xử lý trước khi chốt hóa đơn.')
     nights=(booking.checkout_date-booking.checkin_date).days
@@ -530,6 +532,20 @@ def ensure_invoice(db,booking,actor_id=None):
     db.flush()
     customer = db.scalar(select(Customer).where(Customer.id == booking.customer_id).with_for_update())
     snapshot_invoice_customer(db, invoice, customer)
+    # Transfer actual service receipts into invoice payments exactly once,
+    # preserving the original collection timestamp for cash-flow reports.
+    from hotel.services.service_payment import unposted
+    for receipt, order in db.execute(unposted(db, booking.id).with_for_update()).all():
+        if order.status != 'completed' or order.usage_id is None:
+            raise ValueError('Cần hoàn thành dịch vụ đã thu tiền trước khi chốt hóa đơn.')
+        payment=Payment(invoice_id=invoice.id, amount=receipt.amount, method=receipt.method,
+                        reference=receipt.reference or f'DV-{order.id}', recorded_by=receipt.recorded_by,
+                        created_at=receipt.paid_at)
+        db.add(payment)
+        db.info["service_receipt_transfer"]=True
+        try: db.flush()
+        finally: db.info.pop("service_receipt_transfer",None)
+        receipt.invoice_payment_id=payment.id
     log_event(db, actor_id, 'invoice.create', booking.code)
     db.commit()
     db.refresh(invoice)

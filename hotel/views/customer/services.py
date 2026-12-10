@@ -2,10 +2,13 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from datetime import date, datetime, timedelta
 import tkinter as tk
+from hotel.views.components.presentation import display_datetime
 from tkinter import ttk
+from uuid import uuid4
 from hotel.models.common import hotel_today, hotel_local_time, utc_now
 from hotel.views.customer.theme import BACKGROUND, DEEP, EDGE, FONT, INK, MUTED, NAVY, WHITE, GOLD_LIGHT, text
 from hotel.views.components.widget_helpers import error, date_entry
+from hotel.views.components.service_media import service_picture, album
 from hotel.views.customer.account_ui import frame, card, heading, line, action, call, workspace, finish, invoice
 
 def note(p, value):
@@ -22,7 +25,7 @@ def pair(p,key,value):
     text(row,str(value),10,NAVY,row.cget('bg'),'bold',wraplength=135,justify='right').pack(side='right',anchor='ne')
 
 
-STATUS = {'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','completed':'Đã hoàn thành','cancelled':'Đã hủy'}
+STATUS = {'pending':'Chờ xác nhận','confirmed':'Chờ thanh toán','paid':'Đã thanh toán','in_progress':'Đang phục vụ','completed':'Đã hoàn thành','cancelled':'Đã hủy'}
 
 
 def amount(service, quantity):
@@ -55,7 +58,7 @@ def two_columns(p):
 
 def service_card(view,parent,s,index):
     box=frame(parent,WHITE,highlightbackground=EDGE,highlightthickness=1);box.grid(row=index//3,column=index%3,sticky='nsew',padx=5,pady=6)
-    missing_photo(box,140);body=frame(box,WHITE,padx=12,pady=12);body.pack(fill='both',expand=True)
+    service_picture(box,view.c,s,140).pack(fill='x');body=frame(box,WHITE,padx=12,pady=12);body.pack(fill='both',expand=True)
     text(body,s.get('category') or 'Dịch vụ',9,DEEP,WHITE,'bold',wraplength=190).pack(anchor='w')
     tk.Label(body,text=s['name'],font=('Georgia',15),fg=NAVY,bg=WHITE,wraplength=210,justify='left').pack(anchor='w',pady=5)
     desc=str(s.get('description') or 'Chưa cập nhật mô tả.');text(body,desc[:145]+('…' if len(desc)>145 else ''),10,MUTED,WHITE,wraplength=210,justify='left').pack(anchor='w')
@@ -82,6 +85,8 @@ def my_services(view,p):
     data=call(view,lambda:owned_orders(view));
     if data is None:return
     records,failed=data
+    catalog = call(view,lambda:view.c.service_catalog(public=True)) or []
+    media = {r['id']:r for r in catalog}
     if failed:note(p,'Không tải được một số đơn: '+', '.join(failed)+'. Danh sách có thể chưa đầy đủ.')
     filters=card(p);filters.pack(fill='x',pady=5);state=tk.StringVar(value='Tất cả');period=tk.StringVar(value='Tất cả thời gian');query=tk.StringVar()
     for i,(caption,var,options) in enumerate([('Trạng thái',state,['Tất cả',*STATUS.values()]),('Thời gian tạo',period,['Tất cả thời gian','30 ngày gần đây','90 ngày gần đây']),('Tìm dịch vụ / mã đơn',query,None)]):
@@ -105,8 +110,8 @@ def my_services(view,p):
         if not visible:note(results,'Không có dịch vụ phù hợp.');return
         pages=(len(visible)+size-1)//size;page=min(page,pages-1)
         for r in visible[page*size:(page+1)*size]:
-            box=card(results);box.pack(fill='x',pady=6);row=frame(box);row.pack(fill='x');img=frame(row,WHITE,width=125,height=115);img.pack(side='left',fill='y',padx=(0,12));img.pack_propagate(False);missing_photo(img,115)
-            info=frame(row);info.pack(side='left',fill='both',expand=True);badge(info,r['status']).pack(anchor='w');tk.Label(info,text=r['service'],font=('Georgia',15),fg=NAVY,bg=WHITE,wraplength=240,justify='left').pack(anchor='w');note(info,f"{r['source']} · {r['code']} · Phòng {r['room']}");note(info,f"{r['quantity']} · {r.get('scheduled_at') or r.get('created_at') or 'Chưa có thời gian'}")
+            box=card(results);box.pack(fill='x',pady=6);row=frame(box);row.pack(fill='x');img=frame(row,WHITE,width=125,height=115);img.pack(side='left',fill='y',padx=(0,12));img.pack_propagate(False);service_picture(img,view.c,media.get(r.get('service_id'),{}),115).pack(fill='x')
+            info=frame(row);info.pack(side='left',fill='both',expand=True);badge(info,r['status']).pack(anchor='w');tk.Label(info,text=r['service'],font=('Georgia',15),fg=NAVY,bg=WHITE,wraplength=240,justify='left').pack(anchor='w');note(info,f"{r['source']} · {r['code']} · Phòng {r['room']}");note(info,f"{r['quantity']} · {display_datetime(r.get('scheduled_at') or r.get('created_at')) or 'Chưa có thời gian'}")
             end=frame(row);end.pack(side='right',anchor='ne');text(end,str(r['amount']),12,DEEP,WHITE,'bold').pack(anchor='e');action(end,'Xem chi tiết',lambda r=r:view.show_service_order(r['booking_id'],r['id'])).pack(anchor='e',pady=6)
         controls=frame(results,BACKGROUND);controls.pack(fill='x',pady=5)
         def move(n):
@@ -134,7 +139,7 @@ class CustomerServicesMixin:
             for i in range(3):grid.columnconfigure(i,weight=1,uniform='services')
             for i,s in enumerate(records):service_card(self,grid,s,i)
             if not records:note(p,'Hiện chưa có dịch vụ đang hoạt động.')
-        self._public_promotions();finish(self)
+        finish(self)
 
     def show_service_detail(self, service_id):
         records=call(self,lambda:self.c.service_catalog(public=True))
@@ -142,8 +147,11 @@ class CustomerServicesMixin:
         s=next((r for r in records if r['id']==service_id),None)
         if s is None:error(self,ValueError('Dịch vụ không còn hoạt động.'));return self.show_services()
         self._service_id=service_id;p=self._service_screen('detail');action(p,'‹ Quay lại danh mục dịch vụ',self.show_services).pack(anchor='w');title(p,s['name'],s.get('category') or 'Dịch vụ khách sạn')
-        left,right=two_columns(p);photo=card(left);photo.pack(fill='x');missing_photo(photo,245)
+        left,right=two_columns(p);photo=card(left);photo.pack(fill='x');album(photo,self.c,s,height=245)
         body=card(left);body.pack(fill='x',pady=10);heading(body,'Thông tin dịch vụ',17).pack(anchor='w');note(body,s.get('description') or 'Chưa cập nhật mô tả.');line(body)
+        for key,label in [('content','Nội dung dịch vụ'),('location','Địa điểm phục vụ'),('hours','Giờ phục vụ'),('conditions','Điều kiện sử dụng')]:
+            if s.get(key):
+                heading(body,label,14).pack(anchor='w',pady=(8,0));note(body,s[key])
         pair(body,'Đơn vị',s.get('unit'));pair(body,'Cần đặt lịch','Có' if s.get('requires_schedule') else 'Không')
         if s.get('requires_schedule'):pair(body,'Thời lượng',f"{s['duration_minutes']} phút");pair(body,'Sức chứa mỗi khung',s.get('slot_capacity'))
         note(body,'Dịch vụ chỉ được đăng ký trong kỳ lưu trú đang diễn ra. Lễ tân xác nhận khả dụng và xử lý yêu cầu.')
@@ -151,7 +159,7 @@ class CustomerServicesMixin:
         qty=tk.IntVar(value=1);row=frame(right);row.pack(fill='x');text(row,'Số lượng',10,INK,WHITE).pack(side='left');tk.Spinbox(row,from_=1,to=1000,textvariable=qty,width=5,state='readonly',font=(FONT,11)).pack(side='right')
         total=tk.StringVar(value=amount(s,1));tk.Label(right,textvariable=total,font=(FONT,17,'bold'),fg=DEEP,bg=BACKGROUND,pady=10).pack(fill='x',pady=8);text(right,'Tổng chi phí dự kiến',10,MUTED,WHITE).pack(anchor='w')
         qty.trace_add('write',lambda *_:total.set(amount(s,qty.get())))
-        note(right,'Phí được ghi nhận theo quy trình hiện có khi lễ tân hoàn thành dịch vụ.');action(right,'Soạn đăng ký dịch vụ',lambda:self.show_service_registration(service_id,qty.get()),False).pack(fill='x',pady=10)
+        note(right,'Lễ tân xác nhận khả dụng, sau đó bạn thanh toán đủ 100% qua VNPay trước khi sử dụng.');action(right,'Đăng ký dịch vụ',lambda:self.show_service_registration(service_id,qty.get()),False).pack(fill='x',pady=10)
         heading(p,'Dịch vụ liên quan',19).pack(anchor='w',pady=(12,4));related=frame(p,BACKGROUND);related.pack(fill='x')
         for i in range(3):related.columnconfigure(i,weight=1,uniform='related')
         for i,r in enumerate([r for r in records if r['id']!=service_id][:3]):service_card(self,related,r,i)
@@ -164,7 +172,7 @@ class CustomerServicesMixin:
         if records is None or history is None:return
         s=next((r for r in records if r['id']==service_id),None)
         if s is None:return self.show_services()
-        self._service_id=service_id;self._service_qty=quantity;p=self._service_screen('registration');action(p,'‹ Quay lại chi tiết dịch vụ',lambda:self.show_service_detail(service_id)).pack(anchor='w');title(p,'Đăng ký dịch vụ lưu trú','Soạn yêu cầu để liên hệ lễ tân. Chưa gửi trực tiếp vào hệ thống.')
+        self._service_id=service_id;self._service_qty=quantity;p=self._service_screen('registration');action(p,'‹ Quay lại chi tiết dịch vụ',lambda:self.show_service_detail(service_id)).pack(anchor='w');title(p,'Đăng ký dịch vụ lưu trú','Gửi yêu cầu trực tuyến; thanh toán sau khi lễ tân xác nhận.')
         stays=[r for r in history if r['status']=='checked_in'];left,right=two_columns(p)
         if not stays:note(left,'Bạn chưa có lượt lưu trú đang diễn ra. Chỉ có thể đăng ký sau khi nhận phòng.');action(left,'Đặt phòng của tôi',self.show_lookup).pack(anchor='w');finish(self);return
         choices={f"{r['code']} · Phòng {room.strip()}":(r,room.strip()) for r in stays for room in str(r['room']).split(',') if room.strip()}
@@ -176,10 +184,10 @@ class CustomerServicesMixin:
         day=tk.StringVar(value=str(hotel_today()));hour=tk.StringVar(value='');qty=tk.StringVar(value=str(quantity))
         if s.get('requires_schedule'):
             text(form,'Ngày sử dụng',10,INK,WHITE).pack(anchor='w');date_entry(form,day,min_date=hotel_today).pack(fill='x',pady=5)
-            text(form,'Giờ mong muốn (HH:MM)',10,INK,WHITE).pack(anchor='w');ttk.Entry(form,textvariable=hour).pack(fill='x',pady=5);note(form,'Giờ mong muốn chưa được kiểm tra khả dụng; lễ tân sẽ xác nhận.')
+            text(form,'Giờ mong muốn (HH:MM)',10,INK,WHITE).pack(anchor='w');ttk.Entry(form,textvariable=hour).pack(fill='x',pady=5);note(form,'Lễ tân sẽ kiểm tra và xác nhận giờ mong muốn.')
         text(form,'Số lượng dịch vụ',10,INK,WHITE).pack(anchor='w');tk.Spinbox(form,from_=1,to=1000,textvariable=qty,width=8,state='readonly').pack(anchor='w',pady=5)
         text(form,'Yêu cầu đặc biệt / ghi chú',10,INK,WHITE).pack(anchor='w',pady=5);memo=tk.Text(form,height=4,width=1,wrap='word',font=(FONT,10),bg='#fcf9f7',relief='solid',bd=1);memo.pack(fill='x')
-        note(left,'Chưa tạo yêu cầu trong MySQL. Không thu tiền tại bước này.')
+        note(left,'Chưa thu tiền tại bước này.')
         heading(right,'Tóm tắt đăng ký',16).pack(anchor='w');line(right);tk.Label(right,text=s['name'],font=('Georgia',15),fg=NAVY,bg=WHITE,wraplength=220,justify='left').pack(anchor='w');summary=frame(right);summary.pack(fill='x');total=tk.StringVar()
         def update(*_):
             for w in summary.winfo_children():w.destroy()
@@ -188,6 +196,7 @@ class CustomerServicesMixin:
             except (ValueError,InvalidOperation):total.set('—')
         for var in (selected,day,hour,qty):var.trace_add('write',update)
         update();line(right);tk.Label(right,textvariable=total,bg=BACKGROUND,fg=DEEP,font=(FONT,17,'bold'),pady=10).pack(fill='x');text(right,'Tổng chi phí dự kiến',10,MUTED,WHITE).pack(anchor='w')
+        token=uuid4().hex
         def confirm():
             try:
                 n=int(qty.get());booking,room=choices[selected.get()];notes=memo.get('1.0','end-1c').strip()
@@ -202,17 +211,21 @@ class CustomerServicesMixin:
                     if dt<=now or dt.date()<date.fromisoformat(current['checkin']) or dt.date()>date.fromisoformat(current['checkout']):raise ValueError('Giờ hẹn phải ở tương lai và trong kỳ lưu trú.')
                     when=dt.strftime('%Y-%m-%d %H:%M')
                 draft=dict(service=s['name'],booking=current['code'],room=room,quantity=n,unit=s.get('unit',''),when=when,total=amount(s,n),notes=notes)
-                self._show_service_draft(draft)
+                oid=self.c.request_service(booking['id'],service_id,n,room_number=room,
+                    scheduled_at=when if s.get('requires_schedule') else '',notes=notes,
+                    request_token=token,expected_price=s['price'])
+                self._show_service_submitted(draft,booking['id'],oid)
             except Exception as exc:error(self,exc)
-        action(right,'Kiểm tra yêu cầu',confirm,False).pack(fill='x',pady=9);action(right,'Quay lại',lambda:self.show_service_detail(service_id)).pack(fill='x');finish(self)
+        action(right,'Gửi yêu cầu dịch vụ',confirm,False).pack(fill='x',pady=9);action(right,'Quay lại',lambda:self.show_service_detail(service_id)).pack(fill='x');finish(self)
 
-    def _show_service_draft(self,draft):
-        p=self._service_screen('draft');box=card(p);box.pack(fill='x',padx=90,pady=25);heading(box,'Nội dung đăng ký đã sẵn sàng',23).pack(anchor='center');note(box,'Bản nháp chưa gửi lễ tân, chưa tạo mã yêu cầu và chưa ghi phí.');line(box)
-        for key,label in [('service','Tên dịch vụ'),('booking','Mã đặt phòng'),('room','Phòng sử dụng'),('quantity','Số lượng'),('unit','Đơn vị'),('when','Thời gian mong muốn'),('total','Tổng chi phí dự kiến'),('notes','Ghi chú')]:pair(box,label,draft.get(key) or '—')
-        def copy():
-            if not self.c.user or self.c.user.get('role')!='customer':return self.app.show_login()
-            self.clipboard_clear();self.clipboard_append('Yêu cầu dịch vụ GrandStay\n'+'\n'.join(f'{label}: {draft[k]}' for k,label in [('service','Dịch vụ'),('booking','Mã đơn'),('room','Phòng'),('quantity','Số lượng'),('unit','Đơn vị'),('when','Giờ mong muốn'),('total','Chi phí dự kiến'),('notes','Ghi chú')]));copied.configure(text='Đã sao chép nội dung. Vui lòng gửi cho lễ tân; hệ thống chưa nhận yêu cầu.')
-        copied=text(box,'',10,MUTED,WHITE,wraplength=500);copied.pack(pady=5);action(box,'Sao chép yêu cầu',copy,False).pack(fill='x',pady=5);action(box,'Xem dịch vụ của tôi',lambda:self.show_account('services')).pack(fill='x',pady=5);action(box,'Tiếp tục khám phá',self.show_services).pack(fill='x',pady=5);finish(self)
+    def _show_service_submitted(self,draft,booking_id,order_id):
+        p=self._service_screen('draft');box=card(p);box.pack(fill='x',padx=65,pady=25)
+        heading(box,'Đã gửi yêu cầu dịch vụ',23).pack(anchor='center');badge(box,'pending').pack(anchor='center',pady=8)
+        note(box,'Lễ tân sẽ xác nhận khả dụng. Sau khi được duyệt, hãy vào Dịch vụ của tôi để thanh toán.');line(box)
+        pair(box,'Mã yêu cầu',f'DV-{order_id}')
+        for key,label in [('service','Tên dịch vụ'),('booking','Mã đặt phòng'),('room','Phòng sử dụng'),('quantity','Số lượng'),('when','Thời gian mong muốn'),('total','Tổng chi phí dự kiến'),('notes','Ghi chú')]:pair(box,label,draft.get(key) or '—')
+        action(box,'Xem yêu cầu',lambda:self.show_service_order(booking_id,f'order-{order_id}'),False).pack(fill='x',pady=6)
+        action(box,'Dịch vụ của tôi',lambda:self.show_account('services')).pack(fill='x',pady=5);finish(self)
 
     def show_service_order(self, booking_id, row_id):
         data=call(self,lambda:self.c.booking_service_details(booking_id));
@@ -227,26 +240,20 @@ class CustomerServicesMixin:
             badge(stages,r['status']).pack(anchor='w',pady=5);note(stages,'Phát sinh trực tiếp; không có lịch sử yêu cầu.')
         elif r['status']=='cancelled':badge(stages,'cancelled').pack(anchor='w',pady=5)
         else:
-            steps=['pending','confirmed','completed'];at=steps.index(r['status']) if r['status'] in steps else -1;row=frame(stages);row.pack(fill='x')
+            steps=['pending','confirmed','paid','in_progress','completed'];at=steps.index(r['status']) if r['status'] in steps else -1;row=frame(stages);row.pack(fill='x')
             for i,key in enumerate(steps):text(row,('✓ ' if i<=at else str(i+1)+'. ')+STATUS[key],10,DEEP if i<=at else MUTED,WHITE,'bold' if i==at else 'normal').pack(side='left',expand=True,pady=8)
         left,right=two_columns(p);info=card(left);info.pack(fill='x');heading(info,'Thông tin chi tiết dịch vụ',15).pack(anchor='w');line(info)
+        media=next((s for s in (call(self,lambda:self.c.service_catalog(public=True)) or []) if s['id']==r.get('service_id')),None)
+        if media: service_picture(info,self.c,media,130).pack(fill='x')
         for label,value in [('Nguồn',r['source']),('Mã đặt phòng',data['code']),('Phòng thuộc đơn',data['room']),('Người đặt',data.get('customer')),('Ngày tạo',r.get('created_at')),('Giờ hẹn',r.get('scheduled_at') or 'Không có lịch hẹn'),('Ghi chú',r.get('notes') or '—')]:pair(info,label,value)
         heading(right,'Chi phí & hóa đơn',15).pack(anchor='w');line(right);pair(right,'Đơn giá',r['unit_price']);pair(right,'Số lượng',r['quantity']);pair(right,'Chi phí theo bản ghi',r['amount'])
-        note(right,'Dịch vụ đã hoàn thành được ghi phí theo quy trình hiện có.' if r['status']=='completed' else 'Đây là chi phí theo yêu cầu, không phải xác nhận thanh toán.')
+        note(right,'Dịch vụ đã hoàn thành; xem hóa đơn tổng hợp khi được phát hành.' if r['status']=='completed' else 'Thanh toán đủ trước khi sử dụng dịch vụ.')
+        if r.get('payment_deadline') and r['status']=='confirmed':note(right,'Hạn thanh toán: '+display_datetime(r['payment_deadline']))
+        if r['status']=='confirmed' and str(r['id']).startswith('order-'):
+            oid=int(str(r['id']).split('-')[1])
+            from hotel.views.components.service_payment import show_service_payment
+            action(right,'Thanh toán 100% qua VNPay',lambda:show_service_payment(self,self.c,oid,lambda:self.show_service_order(booking_id,row_id)),False).pack(fill='x',pady=6)
+        action(right,'Làm mới trạng thái',lambda:self.show_service_order(booking_id,row_id)).pack(fill='x',pady=5)
         if data.get('invoice_id') is not None and r['status']=='completed':action(right,'Tải hóa đơn PDF',lambda:invoice(self,data['code'],data['invoice_id'])).pack(fill='x',pady=5)
         action(right,'Xem chi phí của đơn',lambda:self.show_lookup(data['code'])).pack(fill='x',pady=5)
-        history=card(p);history.pack(fill='x',pady=8);heading(history,'Thông tin xử lý',15).pack(anchor='w');pair(history,'Ngày tạo',r.get('created_at'));pair(history,'Trạng thái hiện tại',STATUS.get(r['status'],r['status']));note(history,'Chưa có dữ liệu thời điểm từng lần chuyển trạng thái trong giao diện khách hàng. Liên hệ lễ tân nếu cần thay đổi hoặc hủy dịch vụ.');finish(self)
-
-    def _public_promotions(self):
-        section = self._section()
-        text(section, 'Khuyến mãi tiền phòng', 18, NAVY, WHITE, 'bold').pack(anchor='w', pady=(0, 12))
-        promotions = self.c.promotions(public=True)
-        if not promotions:
-            text(section, 'Hiện chưa có chương trình khuyến mãi hiệu lực.', 11, MUTED, WHITE).pack(anchor='w')
-        for row in promotions:
-            discount = f"{row['value']}%" if row['discount_type'] == 'percent' else f"{row['value']}đ"
-            text(section, f"{row['code']} · {row['name']} · Giảm {discount} tiền phòng · "
-                 f"Đơn từ {row['minimum_amount']}đ · Hạn {row['ends_on']}",
-                 11, NAVY, WHITE, wraplength=950).pack(anchor='w', pady=5)
-        text(section, 'Mỗi đơn dùng một mã; lượt đã sử dụng được giữ cả khi hủy đơn.',
-             10, MUTED, WHITE).pack(anchor='w', pady=(8, 0))
+        history=card(p);history.pack(fill='x',pady=8);heading(history,'Thông tin xử lý',15).pack(anchor='w');pair(history,'Ngày tạo',r.get('created_at'));pair(history,'Trạng thái hiện tại',STATUS.get(r['status'],r['status']));note(history,'Theo dõi trạng thái ở đây. Liên hệ lễ tân nếu cần thay đổi hoặc hủy dịch vụ.');finish(self)

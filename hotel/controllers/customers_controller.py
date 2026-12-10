@@ -35,7 +35,8 @@ class CustomersControllerMixin:
 
     def request_customer_link(self, booking_code, phone):
         with self._session() as db:
-            return customer_accounts.request_link(db, self._require_user(db), booking_code, phone)
+            self._require_user(db)
+            raise ValueError('GrandStay không tiếp nhận yêu cầu liên kết lịch sử mới. Vui lòng liên hệ lễ tân để tra cứu đơn cũ.')
 
     def find_customers_by_phone(self, phone):
         with self._session() as db:

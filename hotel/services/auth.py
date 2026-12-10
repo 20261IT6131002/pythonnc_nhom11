@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 import hashlib
 import secrets
+from dataclasses import dataclass
+from datetime import datetime
 from datetime import timedelta
 
 from sqlalchemy import delete, func, select, update
@@ -116,8 +118,8 @@ def register_customer(db, username, full_name, email, password, confirmation, ot
 
 def create_staff(db, actor_id, username, full_name, email, phone, position, role):
     """Issue a 24-hour temporary password by Gmail (method B)."""
-    if role not in {'admin', 'receptionist'}:
-        raise ValueError('Admin chỉ được cấp tài khoản nhân viên.')
+    if role != 'receptionist':
+        raise ValueError('Chỉ cấp tài khoản lễ tân. GrandStay sử dụng một tài khoản Admin cố định.')
     username = normalize_username(username)
     email = email_otp.normalize_email(email)
     phone = normalize_phone(phone)
@@ -245,26 +247,72 @@ def authenticate(db, username, password):
             '_credential_tag': credential_tag(user.password_hash)}
 
 
+class PasswordResetExpired(ValueError):
+    """The verified recovery session is no longer valid."""
+
+
+@dataclass(frozen=True)
+class _PasswordResetGrant:
+    user_id: int
+    email: str
+    otp_id: int
+    credential: str
+    expires_at: datetime
+
+
+def _reset_user(db, email):
+    # Serialize reset issuance, verification and completion per account on MySQL.
+    return db.scalar(select(User).where(User.email == email,
+                    User.email_verified_at.is_not(None), User.active.is_(True),
+                    User.archived_at.is_(None)).with_for_update())
+
+
+def _latest_reset_otp(db, email):
+    return db.scalar(select(EmailOtp).where(EmailOtp.email == email,
+                    EmailOtp.purpose == 'reset').order_by(EmailOtp.id.desc())
+                    .limit(1).with_for_update())
+
+
 def request_password_reset(db, email):
     email = email_otp.normalize_email(email)
-    user = db.scalar(select(User).where(User.email == email,
-                    User.email_verified_at.is_not(None), User.active.is_(True)))
-    if user:
+    if _reset_user(db, email):
         email_otp.issue_otp(db, email, 'reset')
-    # The UI must show this same response regardless of account existence.
     return 'Nếu email đã được xác minh, mã OTP sẽ được gửi đến hộp thư của bạn.'
 
 
-def reset_password_with_otp(db, email, code, new_password, confirmation):
+def verify_password_reset_otp(db, email, code):
+    """Consume the code now; return an internal, short-lived recovery grant."""
+    email = email_otp.normalize_email(email)
+    user = _reset_user(db, email)
+    if not user:
+        raise ValueError('OTP không hợp lệ hoặc đã hết hạn.')
+    token = _latest_reset_otp(db, email)
+    if token is None or token.used_at is not None:
+        raise ValueError('OTP không hợp lệ hoặc đã hết hạn.')
+    email_otp.consume_otp(db, email, 'reset', code)
+    grant = _PasswordResetGrant(user.id, email, token.id,
+        credential_tag(user.password_hash),
+        min(token.expires_at, utc_now() + timedelta(minutes=5)))
+    db.commit()  # Persist OTP consumption before allowing the next screen.
+    return grant
+
+
+def complete_password_reset(db, grant, new_password, confirmation):
+    expired = 'Phiên xác minh đã hết hạn hoặc không còn hiệu lực. Vui lòng yêu cầu OTP mới.'
+    if not isinstance(grant, _PasswordResetGrant) or grant.expires_at <= utc_now():
+        raise PasswordResetExpired(expired)
+    user = _reset_user(db, grant.email)
+    token = _latest_reset_otp(db, grant.email) if user else None
+    if (not user or user.id != grant.user_id or
+            credential_tag(user.password_hash) != grant.credential or
+            not token or token.id != grant.otp_id or token.used_at is None or
+            token.expires_at <= utc_now()):
+        raise PasswordResetExpired(expired)
     if new_password != confirmation:
         raise ValueError('Mật khẩu mới xác nhận không khớp.')
     new_hash = hash_password(new_password)
-    email = email_otp.normalize_email(email)
-    user = db.scalar(select(User).where(User.email == email,
-                    User.email_verified_at.is_not(None), User.active.is_(True)))
-    if not user:
-        raise ValueError('OTP không hợp lệ hoặc đã hết hạn.')
-    email_otp.consume_otp(db, email, 'reset', code)
+    if grant.expires_at <= utc_now():
+        raise PasswordResetExpired(expired)
     user.password_hash = new_hash
     user.must_change_password = False
     user.temporary_password_expires_at = None
@@ -272,13 +320,21 @@ def reset_password_with_otp(db, email, code, new_password, confirmation):
     user.login_blocked_until = None
     log_event(db, user.id, 'auth.email_reset', user.username)
     db.commit()
-    # A notification failure must not roll back an already completed reset.
     try:
-        mailer.send_email(email, '[GrandStay] Mật khẩu đã thay đổi',
+        mailer.send_email(grant.email, '[GrandStay] Mật khẩu đã thay đổi',
                           'Mật khẩu GrandStay của bạn vừa được đặt lại. '
                           'Nếu không phải bạn, hãy liên hệ quản trị viên ngay.')
     except RuntimeError:
         pass
+
+
+def reset_password_with_otp(db, email, code, new_password, confirmation):
+    # Backward-compatible API for existing callers; still verifies OTP first.
+    if new_password != confirmation:
+        raise ValueError('Mật khẩu mới xác nhận không khớp.')
+    validate_password(new_password)
+    grant = verify_password_reset_otp(db, email, code)
+    complete_password_reset(db, grant, new_password, confirmation)
 
 
 def request_link_email(db, user, current_password, email):

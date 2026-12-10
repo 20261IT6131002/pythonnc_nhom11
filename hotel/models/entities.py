@@ -14,3 +14,8 @@ from hotel.models.customer_services import (BookingGuest, BookingPromotion, Cust
 from hotel.models.billing import BookingPaymentRequest
 from hotel.models.stays import Stay, StayRoom
 from hotel.models.notifications import Notification, NotificationRead, EmailQueue
+from hotel.models.service_presentation import ServicePresentation, ServicePhoto
+from hotel.models.service_payment import ServicePayment
+
+from hotel.models.gateway_receipt import GatewayReceipt
+from hotel.models.operations_p1 import RoomTurnover, ServiceDeadline

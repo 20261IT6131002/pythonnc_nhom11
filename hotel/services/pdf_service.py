@@ -62,7 +62,7 @@ def invoice_pdf(invoice, customer_snapshot=None):
         rows.append((f'{u.service.name} x {u.quantity}', f'{u.unit_price * u.quantity:,.0f} VND'))
     rows.append(('Tiền dịch vụ', f'{invoice.services_amount:,.0f} VND'))
     if invoice.discount_amount:
-        rows.append(('Khuyến mãi', f'-{invoice.discount_amount:,.0f} VND'))
+        rows.append(('Điều chỉnh giá lịch sử', f'-{invoice.discount_amount:,.0f} VND'))
     rows.append(('TỔNG CỘNG', f'{invoice.total_amount:,.0f} VND'))
 
     paid = sum(p.amount for p in invoice.payments)

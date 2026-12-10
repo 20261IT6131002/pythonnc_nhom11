@@ -80,7 +80,7 @@ class CatalogControllerMixin:
                     deposit_label = f"Đã thu {vnd(dep)}" if dep > 0 else "Chưa thu"
                     if request:
                         pay_state=booking_payment.state(x,request)
-                        deposit_label={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','rejected':'Chưa xác minh','verified':f'Đã thu {vnd(dep)}','expired':'Hết hạn','cancelled':'Đã hủy'}.get(pay_state,deposit_label)
+                        deposit_label={'awaiting':'Chờ thanh toán','submitted':'Chờ kết quả ngân hàng','rejected':'Chưa xác minh','verified':f'Đã thu {vnd(dep)}','expired':'Hết hạn','cancelled':'Đã hủy'}.get(pay_state,deposit_label)
                     rows.append({
                         'id': x.id, 'code': x.code, 'customer': x.customer.full_name,
                         'phone': x.customer.phone, 'customer_id': x.customer_id,

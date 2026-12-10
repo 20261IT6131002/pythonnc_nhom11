@@ -12,10 +12,11 @@ GROUPS = [
     ('Tổng quan', [('dashboard','Tổng quan')]),
     ('Đặt phòng & lưu trú', [('bookings','Danh sách đặt phòng'),('calendar','Lịch phòng'),('staying','Khách đang lưu trú')]),
     ('Phòng & giá', [('rooms','Danh sách phòng'),('types','Loại phòng & giá')]),
-    ('Khách hàng', [('customers','Hồ sơ khách hàng'),('links','Duyệt liên kết lịch sử')]),
-    ('Dịch vụ & ưu đãi', [('services','Danh mục dịch vụ'),('promotions','Khuyến mãi')]),
+    ('Khách hàng', [('customers','Hồ sơ khách hàng')]),
+    ('Dịch vụ', [('services','Danh mục dịch vụ')]),
     ('Tài chính', [('invoices','Hóa đơn & thanh toán'),('deposits','Thu tiền phòng'),('reports','Báo cáo tài chính')]),
     ('Quản trị hệ thống', [('users','Tài khoản & nhân viên'),('logs','Nhật ký thao tác'),('settings','Cấu hình khách sạn')]),
+    ('Thông báo', [('notifications','Trung tâm thông báo')]),
     ('Trợ lý quản trị', [('chat','Trợ lý quản trị')]),
 ]
 
@@ -94,8 +95,7 @@ def admin_dashboard(view):
     head=tk.Frame(view.body,bg=BACKGROUND); head.pack(fill='x',pady=(0,8))
     text(head,'Hôm nay · '+hotel_today().strftime('%d/%m/%Y'),11,MUTED,BACKGROUND,'bold').pack(side='left')
     ttk.Button(head,text='Làm mới',command=lambda:view._safe(lambda:view.render('dashboard'))).pack(side='right')
-    ttk.Button(head,text=f"Đối soát online ({s['payment_queue']})",style='Accent.TButton',
-               command=lambda:view._safe(view._review_online_payment)).pack(side='right',padx=6)
+
     cards=tk.Frame(view.body,bg=BACKGROUND); cards.pack(fill='x',pady=(0,8))
     data = [
         ('Phòng kinh doanh', s['rooms'], 'Phòng đang hoạt động', 'rooms'),
@@ -120,7 +120,7 @@ def admin_dashboard(view):
     band=tk.Frame(view.body,bg=PANEL_TINT,highlightbackground=EDGE,highlightthickness=1,padx=12,pady=6); band.pack(fill='x',pady=(0,8))
     text(band,'Cần theo dõi hôm nay',12,NAVY,PANEL_TINT,'bold').pack(anchor='w')
     line=tk.Frame(band,bg=PANEL_TINT); line.pack(fill='x',pady=(5,0))
-    for i,(label,value,key) in enumerate([('Dự kiến nhận phòng',s['arrivals'],'arrivals'),('Đến hạn trả phòng',s['departures'],'departures'),('Đơn chờ xác nhận',s['pending'],'pending')]):
+    for i,(label,value,key) in enumerate([('Dự kiến nhận phòng',s['arrivals'],'arrivals'),('Đến hạn trả phòng',s['departures'],'departures'),('Đơn chờ thanh toán',s['pending'],'pending')]):
         b=ttk.Button(line,text=f'{label}: {value}',padding=(8, 3),command=lambda k=key:open_bookings(view,k))
         b.grid(row=0,column=i,padx=3,sticky='ew'); line.grid_columnconfigure(i,weight=1)
     # Separate financial and operational content without burying the main table on laptops.
@@ -161,10 +161,11 @@ def open_bookings(view, key, *, keep_query=False):
 
 
 def admin_bookings(view):
+    from hotel.views.components.presentation import matches
     # Keep operational fallback explicit; the original screens still enforce business rules.
     panel=tk.Frame(view.body,bg=WHITE,highlightbackground=EDGE,highlightthickness=1,padx=12,pady=12); panel.pack(fill='both',expand=True)
     filters=ttk.Frame(panel, padding=(0, 0, 0, 4)); filters.pack(fill='x')
-    options={'all':'Tất cả','arrivals':'Nhận hôm nay','departures':'Đến hạn trả','pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}
+    options={'all':'Tất cả','arrivals':'Nhận hôm nay','departures':'Đến hạn trả','pending':'Chờ thanh toán','confirmed':'Đã xác nhận','checked_in':'Đang ở','checked_out':'Đã trả','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}
     inv={v:k for k,v in options.items()}
     kind=tk.StringVar(value=options.get(getattr(view,'_admin_booking_filter','all'),'Tất cả'))
     query=tk.StringVar(value=getattr(view,'_admin_booking_query',''))
@@ -187,10 +188,10 @@ def admin_bookings(view):
         def match(r):
             status=r['status']
             ok=(key=='all' or (key=='arrivals' and r['checkin']<=today and status=='confirmed') or (key=='departures' and r['checkout']<=today and status=='checked_in') or key==status)
-            return ok and (not needle or any(needle in str(r.get(c,'')).casefold() for c in ('code','customer','phone','room')))
+            return ok and (matches(needle,(r.get(c,'') for c in ('code','customer','phone','room'))))
         view.rows=[r for r in rows if match(r)]
         for c in table.winfo_children(): c.destroy()
-        view.tree=add_tree(table,cols,view.rows,height=10)
+        view.tree=add_tree(table,cols,view.rows,height=10,paged=True)
         summary.configure(text=f'{len(view.rows)} đơn đặt phòng • Lễ tân thực hiện nhận/trả phòng hằng ngày.')
         def open_row(event):
             iid=view.tree.identify_row(event.y)
@@ -204,9 +205,9 @@ def admin_bookings(view):
         from hotel.views.components.booking_detail import staff_detail
         staff_detail(view, view._chosen())
     ttk.Button(filters,text='Lọc',style='Accent.TButton',command=lambda:view._safe(load)).pack(side='left',padx=6)
+    ttk.Button(filters,text='Xóa lọc',command=lambda:(query.set(''),kind.set('Tất cả'),view._safe(load))).pack(side='left')
     entry.bind('<Return>', lambda e:view._safe(load))
     ttk.Button(actions,text='Xem chi tiết đơn đã chọn',command=lambda:view._safe(details)).pack(side='left')
     ttk.Button(actions,text='Nghiệp vụ chi tiết',command=advanced).pack(side='right')
-    ttk.Button(actions,text='Đối soát online',command=lambda:view._safe(view._review_online_payment)).pack(side='right',padx=(0,8))
     kind.trace_add('write',lambda *_:view._safe(load))
     load()

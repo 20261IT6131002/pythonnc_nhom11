@@ -10,7 +10,7 @@ from hotel.services.phone import phones_match
 CODE=re.compile(r'\bBK-[A-Z0-9]{5,20}\b',re.I)
 PHONE=re.compile(r'(?<!\d)(?:\+84|0)\d{9,10}(?!\d)')
 STATUS={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang lưu trú','checked_out':'Đã trả phòng','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}
-PAYMENT={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác nhận thanh toán trước','rejected':'Chưa xác minh được khoản thanh toán','expired':'Hết hạn','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn · liên hệ lễ tân xử lý','late_refunded':'Đã xử lý khoản tiền đến muộn'}
+PAYMENT={'awaiting':'Chờ thanh toán','submitted':'Chờ kết quả ngân hàng','verified':'Đã xác nhận thanh toán trước','rejected':'Chưa xác minh được khoản thanh toán','expired':'Hết hạn','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn · liên hệ lễ tân xử lý','late_refunded':'Đã xử lý khoản tiền đến muộn'}
 
 def lookup_plan(role,message,context):
     q=plain(message).strip(' ?!.');m=CODE.search(message)

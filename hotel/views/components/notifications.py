@@ -6,9 +6,11 @@ from hotel.views.components.widget_helpers import add_tree, center_dialog
 
 LABELS={'pending':'Chờ gửi','sending':'Đang gửi','sent':'Đã gửi','failed':'Gửi thất bại','skipped':'Không còn hiệu lực'}
 
-def open_center(parent, controller):
+def open_center(parent, controller, *, mail_only=False):
     # Authorization remains in the controller, not this window.
     controller.notifications()
+    if mail_only and (not controller.user or controller.user['role'] != 'admin'):
+        raise PermissionError('Chỉ Admin được xem hàng đợi email.')
     dlg=tk.Toplevel(parent);dlg.title('Thông báo GrandStay');dlg.geometry('850x530');dlg.minsize(650,420);dlg.transient(parent.winfo_toplevel())
     if operations_theme.is_staff_theme(parent):
         dlg.configure(bg=operations_theme.BACKGROUND)
@@ -20,17 +22,23 @@ def open_center(parent, controller):
     detail=tk.StringVar(value='Chọn một thông báo để xem chi tiết.')
     ttk.Label(notice,textvariable=detail,wraplength=620).pack(fill='x',pady=8)
     rows={};tree=None
-    def load():
+    def load(auto=False):
         nonlocal tree,rows
         try:data=controller.notifications(unread.get())
-        except Exception as exc:messagebox.showerror('Thông báo',str(exc),parent=dlg);dlg.destroy();return
+        except Exception as exc:
+            if not auto:messagebox.showerror('Thông báo',str(exc),parent=dlg);dlg.destroy()
+            return
+        if auto and list(rows.values())==data:return
+        selection=tree.selection()[0] if tree is not None and tree.selection() else None
         for w in table.winfo_children():w.destroy()
         rows={str(r['id']):r for r in data}
         tree=add_tree(table,[('state','Trạng thái',100),('title','Thông báo',275),('code','Mã đơn',155),('date','Thời gian',155)], [dict(r,state='Đã đọc' if r['read'] else 'Mới') for r in data],height=10)
         def show(_=None):
             if tree.selection():detail.set(rows[tree.selection()[0]]['body'])
         tree.bind('<<TreeviewSelect>>',show)
-        if not data:detail.set('Không có thông báo phù hợp.')
+        if selection and tree.exists(selection):tree.selection_set(selection);tree.see(selection);show()
+        elif not data:detail.set('Không có thông báo phù hợp.')
+        else:detail.set('Chọn một thông báo để xem chi tiết.')
     def mark():
         if tree is None or not tree.selection():return
         try:controller.mark_notification(tree.selection()[0]);load()
@@ -58,6 +66,18 @@ def open_center(parent, controller):
         ttk.Button(controls,text='Làm mới',command=refresh).pack(side='left')
         ttk.Button(controls,text='Gửi lại email lỗi',command=retry).pack(side='right')
         refresh()
+        if mail_only:
+            dlg.title('Hàng đợi email GrandStay')
+            tabs.hide(notice)
+            tabs.select(mail)
     # close on logout by making modal to prevent stale-account data on screen
     dlg.grab_set()
+    def poll():
+        if dlg.winfo_exists():
+            load(auto=True)
+            dlg._p1_notice_job=dlg.after(10000,poll)
+    dlg._p1_notice_job=dlg.after(10000,poll)
+    def cleanup(event):
+        if event.widget is dlg and getattr(dlg,'_p1_notice_job',None):dlg.after_cancel(dlg._p1_notice_job)
+    dlg.bind('<Destroy>',cleanup,add='+')
     return dlg

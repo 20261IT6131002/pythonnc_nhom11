@@ -23,10 +23,10 @@ class BookingsScreenMixin:
         values = form_dialog(self, 'Đặt phòng tại quầy lễ tân',
             [('name', 'Họ tên khách', ''), ('phone', 'Điện thoại', ''),
              ('email', 'Email', '')] + room_fields + [
-             ('checkin', 'Ngày nhận (YYYY-MM-DD)', search[0] if search else str(today + timedelta(days=1))),
-             ('checkout', 'Ngày trả (YYYY-MM-DD)', search[1] if search else str(today + timedelta(days=3))),
-             ('guests', 'Số khách', search[2] if search else '2'), ('promotion_code', 'Mã khuyến mãi (nếu có)', ''),
-             ('notes', 'Ghi chú', '')])
+             ('checkin', 'Ngày nhận (YYYY-MM-DD)', search[0] if search else str(today)),
+             ('checkout', 'Ngày trả (YYYY-MM-DD)', search[1] if search else str(today + timedelta(days=1))),
+             ('guests', 'Số khách', search[2] if search else '2'),
+             ('notes', 'Ghi chú', '')], locked_fields=('rooms_label','checkin','checkout','guests') if room_ids and not self.admin else ())
         if values is not None:
             if room_ids:
                 values.pop('rooms_label', None)
@@ -49,16 +49,23 @@ class BookingsScreenMixin:
                             parent=self.winfo_toplevel()):
                         return
                     values['customer_id'] = choice_id(chosen['profile'])
+            if not self.admin:
+                ids=values.get('room_ids') or [values['room_id']]
+                quote=self.c.quote_rooms(ids,values['checkin'],values['checkout'],values['guests'])
+                if not messagebox.askyesno('Xác nhận tiền phòng',f"Phải thu đủ {quote['total']:,.0f} VNĐ cho {len(quote['nights'])} đêm. Khách hủy hoặc trả sớm không hoàn tiền. Tạo đơn và chuyển sang thu tiền?",parent=self):return
+                values['total']=str(quote['total'])
             code = self.c.book(values)
             row = next((x for x in self.c.table('bookings') if x['code'] == code), None)
             if row is None:
                 self._done(f'Đã tạo đơn {code}. Tra cứu đơn để thu tiền phòng.'); return
             self._desk_selected = str(row['id'])
-            self._desk_filter = 'all'; self._desk_query = code
+            self._desk_filter = 'pending'; self._desk_query = code
             self._on_nav('bookings')
             self._collect_room_payment(row)
 
     def _available_rooms_page(self):
+        if not self.admin:
+            self._on_nav('walkin_booking');return
         self._push_current_page()
         self._current_page_callback = self._available_rooms_page
         for child in self.body.winfo_children():
@@ -72,7 +79,7 @@ class BookingsScreenMixin:
         filters.pack(fill='x')
         today = hotel_today()
         defaults = getattr(self, '_staff_booking_search',
-                           (str(today + timedelta(days=1)), str(today + timedelta(days=3)), '2'))
+                           (str(today), str(today + timedelta(days=1)), '2'))
         start, end, guests = (tk.StringVar(value=str(value)) for value in defaults)
         refresh_booking_dates(start, end)
         for column, (label, var, width) in enumerate([
@@ -209,6 +216,7 @@ class BookingsScreenMixin:
             labels = {'confirmed': 'đang chờ xác nhận', 'checked_in': 'đã xác nhận',
                       'checked_out': 'đang lưu trú'}
             raise ValueError(f"Chỉ thực hiện thao tác này với đơn {labels[target]}.")
+        if target=='checked_in' and not messagebox.askyesno('Xác nhận khách đã đến', f"Mã {row['code']} · Phòng {row['room']}\nĐã đối chiếu danh tính và kiểm tra phòng sẵn sàng?",parent=self):return
         try:
             self.c.set_booking_status(row['id'], target, enforce_schedule=True)
         except ValueError as exc:
@@ -232,10 +240,10 @@ class BookingsScreenMixin:
         ], locked_fields=('checkin',) if row['status'] == 'checked_in' else ())
         if values is not None:
             preview=self.c.reschedule_preview(row['id'],values['checkin'],values['checkout'])
-            if not messagebox.askyesno('Xác nhận đổi ngày',f"Tiền phòng trước ưu đãi: {preview['old']:,.0f}đ → {preview['new']:,.0f}đ\nChênh lệch: {preview['delta']:+,.0f}đ\nTiếp tục?",parent=self):return
+            if not messagebox.askyesno('Xác nhận đổi ngày',f"Tiền phòng: {preview['old']:,.0f}đ → {preview['new']:,.0f}đ\nChênh lệch: {preview['delta']:+,.0f}đ\nTiếp tục?",parent=self):return
             self.c.reschedule(row['id'], values['checkin'], values['checkout'])
             balance = self.c.booking_balance(row['id'])
-            self._done(f"Đã cập nhật ngày đặt phòng.\nTiền phòng sau ưu đãi: {balance['total']:,.0f}đ\nĐã thu ròng: {balance['paid']:,.0f}đ\nCòn phải thu: {balance['due']:,.0f}đ · Tiền thừa: {balance['excess']:,.0f}đ\nGiao dịch cũ được giữ nguyên.")
+            self._done(f"Đã cập nhật ngày đặt phòng.\nTiền phòng theo đơn: {balance['total']:,.0f}đ\nĐã thu ròng: {balance['paid']:,.0f}đ\nCòn phải thu: {balance['due']:,.0f}đ · Tiền thừa: {balance['excess']:,.0f}đ\nGiao dịch cũ được giữ nguyên.")
 
     def _transfer_booking_room(self):
         row = self._chosen()
@@ -317,6 +325,8 @@ class BookingsScreenMixin:
             self._done(f"Đơn {row['code']} đã lưu; chưa được nhận phòng nếu chưa thu đủ tiền."); return
         if not messagebox.askyesno('Xác nhận thực thu', f"Đã thực nhận đủ {amount:,.0f} VND? Chỉ xác nhận khi đã kiểm tra tiền thực tế và khách đã được thông báo chính sách hủy không hoàn tiền.", parent=self): return
         self.c.record_deposit(row['id'], values['amount'], values['method'], values['reference'], values['notes'])
+        if not self.admin:
+            self._desk_filter='arrivals';self._desk_query=row['code'];self._desk_selected=str(row['id'])
         self._done(f"Đã thu đủ tiền phòng cho đơn {row['code']}. Có thể nhận phòng theo lịch.")
 
     def _calendar(self):

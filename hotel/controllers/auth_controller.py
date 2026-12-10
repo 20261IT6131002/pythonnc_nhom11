@@ -11,6 +11,7 @@ from hotel.controllers.utils import vnd
 
 class AuthControllerMixin:
     def login(self, username, password):
+        self.cancel_password_reset()
         self._guest_payment_codes = set()
         self.user = None
         with self._session() as db:
@@ -28,10 +29,30 @@ class AuthControllerMixin:
             auth.register_customer(db, username, name, email, password, confirmation, otp, phone)
 
     def request_password_reset(self, email):
+        self.cancel_password_reset()
         with self._session() as db:
             return auth.request_password_reset(db, email)
 
+    def cancel_password_reset(self):
+        self._password_reset_grant = None
+
+    def verify_password_reset_otp(self, email, code):
+        self.cancel_password_reset()
+        with self._session() as db:
+            self._password_reset_grant = auth.verify_password_reset_otp(db, email, code)
+
+    def complete_password_reset(self, password, confirmation):
+        try:
+            with self._session() as db:
+                auth.complete_password_reset(db, getattr(self, '_password_reset_grant', None),
+                                             password, confirmation)
+        except auth.PasswordResetExpired:
+            self.cancel_password_reset()
+            raise
+        self.cancel_password_reset()
+
     def reset_password_with_otp(self, email, code, password, confirmation):
+        self.cancel_password_reset()
         with self._session() as db:
             auth.reset_password_with_otp(db, email, code, password, confirmation)
 
@@ -63,5 +84,6 @@ class AuthControllerMixin:
                     'requires_password_change': bool(user.must_change_password)}
 
     def logout(self):
+        self.cancel_password_reset()
         self._guest_payment_codes = set()
         self.user = None

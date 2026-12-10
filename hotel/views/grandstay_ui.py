@@ -322,7 +322,6 @@ def admin_overview_page(view):
     from hotel.views.admin.admin_workspace import open_bookings
     s=view.c.admin_overview();head=tk.Frame(view.body,bg=BG);head.pack(fill='x',pady=(0,8))
     label(head,hotel_today().strftime('%d/%m/%Y'),11,MUTED,BG).pack(side='left');ttk.Button(head,text='Làm mới',command=lambda:view._safe(lambda:view.render('dashboard'))).pack(side='right')
-    button(head,f"Đối soát online ({s['payment_queue']})",lambda:view._safe(view._review_online_payment)).pack(side='right',padx=6)
     kpi=tk.Frame(view.body,bg=BG);kpi.pack(fill='x',pady=(0,10))
     for i,(title,value,note,tab) in enumerate([('Thực thu thuần',s['net'],'Tổng tiền thực nhận hôm nay','reports'),('Tỷ lệ lấp đầy',s['occupancy'],'Phòng có khách','calendar'),('Phòng có khách',s['occupied'],'Đã nhận, chưa trả','staying'),('Phòng kinh doanh',s['rooms'],'Đang hoạt động','rooms')]):
         box=card(kpi,padx=9,pady=9);box.grid(row=0,column=i,sticky='nsew',padx=3);kpi.columnconfigure(i,weight=1,uniform='metric')

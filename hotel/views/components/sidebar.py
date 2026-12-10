@@ -8,10 +8,9 @@ from hotel.views.operations_theme import (
 
 
 NAV_GROUPS = [
-    ('LỄ TÂN', [('dashboard','Tổng quan hôm nay'), ('bookings','Đặt / nhận / trả phòng'), ('calendar','Lịch phòng'), ('staying','Khách đang lưu trú')]),
-    ('TRA CỨU', [('rooms','Danh sách phòng'), ('types','Loại phòng & giá'), ('customers','Hồ sơ khách hàng')]),
-    ('DỊCH VỤ', [('service_orders','Yêu cầu dịch vụ'), ('services','Danh mục dịch vụ'), ('promotions','Khuyến mãi')]),
-    ('THANH TOÁN', [('invoices','Hóa đơn & thanh toán'), ('deposits','Thu tiền phòng')]),
+    ('NGHIỆP VỤ', [('dashboard','Tổng quan hôm nay'), ('bookings','Nhận / trả phòng'), ('walkin_booking','Đặt phòng tại quầy'), ('service_orders','Dịch vụ khách lưu trú'), ('staying','Khách đang lưu trú')]),
+    ('TRA CỨU', [('rooms','Danh sách phòng'), ('calendar','Lịch phòng'), ('types','Loại phòng & giá'), ('customers','Hồ sơ khách hàng'), ('services','Danh mục dịch vụ')]),
+    ('THANH TOÁN', [('invoices','Hóa đơn & thanh toán'), ('deposits','Lịch sử thu tiền phòng')]),
     ('HỖ TRỢ', [('chat','Trợ lý lễ tân')]),
 ]
 
@@ -43,8 +42,8 @@ def build_sidebar(view, app, allowed_tabs):
     left = tk.Frame(view, bg=SIDEBAR, width=224, highlightbackground=EDGE, highlightthickness=1)
     left.pack(side='left', fill='y')
     left.pack_propagate(False)
-    logo = brand(left, tagline='LỄ TÂN · GRANDSTAY')
-    logo.pack(anchor='w', padx=20, pady=(18, 16))
+    logo = brand(left, tagline='QUẦY LỄ TÂN', compact=True)
+    logo.pack(anchor='w', padx=10, pady=(18, 16))
     tk.Frame(left, bg=EDGE, height=1).pack(fill='x', padx=16, pady=(0, 8))
     buttons = {}
 

@@ -127,7 +127,7 @@ class CustomerRoomsMixin:
         solid_button(filters,'Đặt lại',reset,light=True).pack(anchor='w',pady=(8,0))
         top=tk.Frame(results,bg=WHITE,padx=12,pady=10,highlightbackground=EDGE,highlightthickness=1);top.pack(fill='x',pady=(0,10))
         count=tk.Label(top,text='',font=('Georgia',16),fg=NAVY,bg=WHITE);count.pack(anchor='w')
-        text(top,f'{nights} đêm · {guests} khách · Giá trước ưu đãi',10,MUTED,WHITE).pack(anchor='w')
+        text(top,f'{nights} đêm · {guests} khách · Giá dự kiến',10,MUTED,WHITE).pack(anchor='w')
         cards=tk.Frame(results,bg=BACKGROUND);cards.pack(fill='x')
         def draw(*_):
             for w in cards.winfo_children():w.destroy()
@@ -275,7 +275,7 @@ class CustomerRoomsMixin:
         text(panel,f'{nights} đêm · {guests} khách',10,MUTED,WHITE).pack(anchor='w')
         total=room['stay_total']
         text(panel,f'Tổng tiền phòng: {total:,.0f}đ',13,NAVY,WHITE,'bold',wraplength=270).pack(anchor='w',pady=8)
-        text(panel,'Trước ưu đãi; kiểm tra lại khi thanh toán.',10,MUTED,WHITE,wraplength=245,justify='left').pack(anchor='w')
+        text(panel,'Giá được kiểm tra lại khi thanh toán.',10,MUTED,WHITE,wraplength=245,justify='left').pack(anchor='w')
         def valid_dates():
             if (local_start.get(),local_end.get(),local_guests.get())!=(start,end,guests):
                 error(self,ValueError('Vui lòng cập nhật lịch và giá trước khi chọn phòng.'));return False

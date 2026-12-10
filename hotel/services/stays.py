@@ -16,11 +16,14 @@ def check_in(db, booking: Booking, actor_id: int | None, at=None) -> Stay:
         return stay
     if booking.status != 'checked_in':
         raise ValueError('Đơn phải ở trạng thái checked_in trước khi tạo lưu trú.')
+    from hotel.services import operations_p1
     room_ids = assigned_room_ids(booking)
     for room_id in room_ids:
         room = db.scalar(select(Room).where(Room.id == room_id).with_for_update())
         if not room or not room.active:
             raise ValueError('Có phòng không tồn tại hoặc đã ngừng hoạt động.')
+        if operations_p1.dirty(db, room_id):
+            raise ValueError('Phòng đang chờ dọn. Xác nhận dọn xong trước khi nhận phòng.')
     if set(room_ids) & occupied_room_ids(db, booking.id):
         raise ValueError('Có phòng đang có khách chưa trả. Hãy bố trí phòng khác.')
     today = local_now().date()
@@ -50,7 +53,9 @@ def check_out(db, booking: Booking, actor_id: int | None, at=None) -> Stay:
     stay.checked_out_at, stay.status = stamp, 'checked_out'
     current_rows = db.scalars(select(StayRoom).where(StayRoom.stay_id == stay.id,
                             StayRoom.ended_at.is_(None)).with_for_update()).all()
+    from hotel.services.operations_p1 import mark_dirty
     for current in current_rows:
+        mark_dirty(db, current.room_id)
         current.ended_at = stamp
     log_event(db, actor_id, 'stay.check_out', booking.code)
     return stay
@@ -67,6 +72,9 @@ def transfer_room(db, booking_id: int, new_room_id: int, actor_id: int | None,
     target = db.scalar(select(Room).where(Room.id == int(new_room_id)).with_for_update())
     if not target or not target.active:
         raise ValueError('Phòng đích không tồn tại hoặc đã ngừng hoạt động.')
+    from hotel.services.operations_p1 import dirty, mark_dirty
+    if dirty(db, target.id):
+        raise ValueError('Phòng đích đang chờ dọn.')
     if booking.invoice is not None:
         raise ValueError('Đã chốt hóa đơn, không thể chuyển phòng.')
     assignments = booking.room_assignments
@@ -118,6 +126,7 @@ def transfer_room(db, booking_id: int, new_room_id: int, actor_id: int | None,
     stamp = at or utc_now()
     current = db.scalar(select(StayRoom).where(StayRoom.stay_id == stay.id,
         StayRoom.room_id == source_room_id, StayRoom.ended_at.is_(None)).with_for_update())
+    mark_dirty(db, source_room_id)
     if current:
         current.ended_at = stamp
     db.add(StayRoom(stay_id=stay.id, room_id=target.id,

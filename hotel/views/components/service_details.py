@@ -29,10 +29,11 @@ def show_booking_services(parent, controller, booking_id):
         summary = ttk.Frame(content)
         summary.pack(fill='x')
         totals = [('Tiền phòng', data['room_total']), ('Dịch vụ đã ghi phí', data['service_total']),
-                  ('Giảm giá', data['discount']),
+                  ('Điều chỉnh giá lịch sử', data['discount']),
                   ('Tổng đã chốt' if data['invoice_id'] else 'Tổng tạm tính', data['total']),
                   ('Đã thanh toán', data['paid']),
                   ('Còn phải trả' if data['invoice_id'] else 'Còn lại tạm tính', data['due'])]
+        totals = [(label, value) for label, value in totals if label != 'Điều chỉnh giá lịch sử' or value not in (None, '', '0 ₫', '0 đ', '0 VND', '0')]
         for index, (label, value) in enumerate(totals):
             position = {'row': index // 3, 'column': index % 3}
             if staff:
@@ -46,8 +47,8 @@ def show_booking_services(parent, controller, booking_id):
                     **position, sticky='w', padx=(0, 18))
         for column in range(3):
             summary.columnconfigure(column, weight=1)
-        ttk.Label(content, text=f"Dịch vụ chưa hoàn thành: {data['open_total']}. "
-                  'Các yêu cầu này được ghi phí khi hoàn thành.', wraplength=1000).pack(
+        ttk.Label(content, text=f"Dịch vụ chưa hoàn thành: {data['open_total']}. Đã thu trước cho dịch vụ chưa hoàn thành: {data.get('prepaid_open','0 đ')}. "
+                  'Dịch vụ phải thanh toán trước khi phục vụ; hóa đơn cuối kỳ không thu lại khoản đã thanh toán.', wraplength=1000).pack(
                       anchor='w', pady=(8, 2))
         add_tree(content, [('source', 'Nguồn', 145), ('service', 'Dịch vụ', 160),
             ('quantity', 'SL', 45), ('unit_price', 'Đơn giá', 120), ('amount', 'Thành tiền', 130),

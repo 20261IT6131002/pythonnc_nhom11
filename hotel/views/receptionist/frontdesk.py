@@ -10,7 +10,7 @@ from hotel.views.operations_theme import (ACCENT, BACKGROUND, DANGER, DANGER_TIN
 from hotel.services.admin_intents import plain
 
 COLS=[('code','Mã đặt phòng',135),('customer','Khách hàng',165),('room','Phòng',65),('checkin','Ngày nhận',100),('checkout','Ngày trả',100),('status','Trạng thái',125)]
-FILTERS={'Tất cả':'all','Chờ nhận phòng':'arrivals','Đến hạn trả phòng':'departures','Đang lưu trú':'checked_in','Chờ xác nhận':'pending','Đã xác nhận':'confirmed','Đã trả phòng':'checked_out','Đã hủy':'cancelled','Hết hạn':'expired','Không đến':'no_show'}
+FILTERS={'Tất cả':'all','Chờ nhận phòng':'arrivals','Đến hạn trả phòng':'departures','Đang lưu trú':'checked_in','Chờ thanh toán':'pending','Đã xác nhận':'confirmed','Đã trả phòng':'checked_out','Đã hủy':'cancelled','Hết hạn':'expired','Không đến':'no_show'}
 
 def open_booking(view,key='all'):
     view._desk_query='';view._desk_filter=key;view._on_nav('bookings')
@@ -22,7 +22,7 @@ def dashboard(view):
     ttk.Button(top,text='Làm mới',command=lambda:view._safe(lambda:view.render('dashboard'))).pack(side='right')
     ttk.Button(top,text='+ Đặt phòng mới',style='Accent.TButton',command=lambda:view._safe(view._available_rooms_page)).pack(side='right',padx=8)
     cards=tk.Frame(view.body,bg=BACKGROUND);cards.pack(fill='x',pady=(0,8))
-    for i,(label,key,filter_key) in enumerate([('Chờ nhận phòng','arrivals','arrivals'),('Đến hạn trả','departures','departures'),('Đang lưu trú','staying','checked_in'),('Chờ xác nhận','pending','pending')]):
+    for i,(label,key,filter_key) in enumerate([('Chờ nhận phòng','arrivals','arrivals'),('Đến hạn trả','departures','departures'),('Đang lưu trú','staying','checked_in'),('Chờ thanh toán','pending','pending')]):
         cell=tk.Frame(cards,bg=WHITE,padx=12,pady=10,highlightbackground=EDGE,highlightthickness=1);cell.grid(row=0,column=i,sticky='nsew',padx=3);cards.columnconfigure(i,weight=1,uniform='kpi')
         text(cell,label,9,MUTED,WHITE,'bold').pack(anchor='w')
         text(cell,str(len(s[key])),20,NAVY,WHITE,'bold').pack(anchor='w',pady=(4,3))
@@ -30,7 +30,6 @@ def dashboard(view):
     ttk.Button(top,text='Sơ đồ phòng',command=lambda:view._safe(view._room_map_page)).pack(side='right',padx=4)
     queue=tk.Frame(view.body,bg=PANEL_TINT,padx=8,pady=8,highlightbackground=EDGE,highlightthickness=1);queue.pack(fill='x',pady=(0,8))
     text(queue,f"Phòng đang có khách: {s['occupied']}/{s['rooms']}",10,NAVY,PANEL_TINT,'bold').pack(side='left',padx=4)
-    ttk.Button(queue,text=f"Đối soát ({len(s['payments'])})",command=lambda:view._safe(view._review_online_payment)).pack(side='right',padx=4)
     def services():
         view.service_order_filters = {'status': 'open'}
         view._on_nav('service_orders')
@@ -38,7 +37,7 @@ def dashboard(view):
                command=services).pack(side='right',padx=4)
     panel=tk.Frame(view.body,bg=WHITE,padx=10,pady=8,highlightbackground=EDGE,highlightthickness=1);panel.pack(fill='both',expand=True)
     tabs=ttk.Notebook(panel);tabs.pack(fill='both',expand=True)
-    for label,key in [('Khách chờ nhận','arrivals'),('Khách đến hạn trả','departures'),('Đơn chờ xác nhận','pending')]:
+    for label,key in [('Khách chờ nhận','arrivals'),('Khách đến hạn trả','departures'),('Đơn chờ thanh toán','pending')]:
         tab=ttk.Frame(tabs,padding=5);tabs.add(tab,text=f'{label} ({len(s[key])})');ttk.Button(tab,text='Mở danh sách xử lý',command=lambda k=key:open_booking(view,k)).pack(anchor='w')
         tree=add_tree(tab,COLS,s[key],height=5)
         def open_row(event,t=tree,k=key):
@@ -53,9 +52,8 @@ def bookings(view):
     ttk.Label(top, text='Trạng thái').pack(side='left', padx=(0, 8))
     ttk.Combobox(top,textvariable=kind,values=list(FILTERS),state='readonly',width=17).pack(side='left',padx=(0,6))
     entry=ttk.Entry(top,textvariable=query,width=18);entry.pack(side='left',padx=4)
-    ttk.Button(top,text='Tìm',command=lambda:view._safe(load)).pack(side='left')
+    ttk.Button(top,text='Tra cứu mã / tìm',command=lambda:view._safe(load)).pack(side='left')
     ttk.Button(top,text='+ Đặt phòng',style='Accent.TButton',command=lambda:view._safe(view._available_rooms_page)).pack(side='right')
-    ttk.Button(top,text='Đối soát',command=lambda:view._safe(view._review_online_payment)).pack(side='right',padx=6)
     note=tk.Label(panel,bg=WHITE,fg=MUTED,anchor='w',font=(FONT,9));note.pack(fill='x',pady=5)
     actionbar=ttk.Frame(panel);actionbar.pack(side='bottom',fill='x',pady=(8,0))
     table=tk.Frame(panel,bg=WHITE);table.pack(fill='both',expand=True)
@@ -81,7 +79,7 @@ def bookings(view):
         except ValueError as exc:
             if status=='checked_in' and ('Chỉ được nhận phòng' in str(exc)) and messagebox.askyesno('Nhận phòng sớm',str(exc)+'\nBạn đồng ý cho khách nhận sớm?',parent=view):
                 view.c.set_booking_status(r['id'],status,enforce_schedule=True,allow_early=True)
-            elif status=='checked_out' and ('Chỉ được trả phòng' in str(exc)) and messagebox.askyesno('Trả phòng sớm',str(exc)+'\nXác nhận trả sớm (tối thiểu một đêm)?',parent=view):
+            elif status=='checked_out' and ('Chỉ được trả phòng' in str(exc)) and messagebox.askyesno('Trả phòng sớm',str(exc)+'\nXác nhận trả sớm, không hoàn tiền phòng?',parent=view):
                 view.c.set_booking_status(r['id'],status,enforce_schedule=True,allow_early=True)
             else: raise
         view._done(f'{label} thành công.')
@@ -134,7 +132,7 @@ def bookings(view):
         actions.columnconfigure((0, 1), weight=1, uniform='action')
         buttons=[('Chi tiết',details)]
         if status=='pending':buttons += [payment_action(r),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
-        elif status=='confirmed':buttons += [payment_action(r) if has_due(r) else ('Nhận phòng',lambda:transition('checked_in','Nhận phòng')),('Đổi ngày',view._reschedule_booking),('Không đến',lambda:transition('no_show','Đánh dấu không đến')),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
+        elif status=='confirmed':buttons += [payment_action(r) if has_due(r) else ('Xác nhận khách đã đến',lambda:transition('checked_in','Nhận phòng')),('Đổi ngày',view._reschedule_booking),('Không đến',lambda:transition('no_show','Đánh dấu không đến')),('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))]
         elif status=='checked_in':buttons += [('Trả phòng',checkout),('Chi phí',view._booking_service_details),('Chuyển phòng',view._transfer_booking_room),('Gia hạn',view._reschedule_booking)]
         def run(callback):
             dialog.destroy()
@@ -167,7 +165,7 @@ def bookings(view):
             hint.configure(text='Chọn một đơn để xử lý.');return
         r=selected();view._desk_selected=str(r['id']);hint.configure(text=f"{r['code']} · {pretty(r['status'])}")
         ttk.Button(action_buttons,text='Chi tiết',command=lambda:view._safe(details)).pack(side='left',padx=3)
-        primary={'pending':payment_action(r), 'confirmed':payment_action(r) if has_due(r) else ('Nhận phòng',lambda:transition('checked_in','Nhận phòng')), 'checked_in':('Trả phòng',checkout)}.get(r['status'])
+        primary={'pending':payment_action(r), 'confirmed':payment_action(r) if has_due(r) else ('Xác nhận khách đã đến',lambda:transition('checked_in','Nhận phòng')), 'checked_in':('Trả phòng',checkout)}.get(r['status'])
         if primary:ttk.Button(action_buttons,text=primary[0],style='Accent.TButton',command=lambda:view._safe(primary[1])).pack(side='left',padx=3)
         ttk.Button(action_buttons,text='Thao tác khác',command=lambda:view._safe(open_actions)).pack(side='left',padx=3)
 
@@ -185,7 +183,9 @@ def bookings(view):
         view.tree.bind('<Return>', lambda _: view._safe(open_actions))
         note.configure(text=f'{len(view.rows)} đơn • Tìm theo mã, tên, số điện thoại hoặc phòng')
         iid=getattr(view,'_desk_selected','');
+        exact=next((str(r['id']) for r in view.rows if needle and plain(r['code'])==needle),None)
+        if exact:iid=exact
         if iid and view.tree.exists(iid):view.tree.selection_set(iid);view.tree.see(iid)
         update_actions()
     entry.bind('<Return>',lambda e:view._safe(load));kind.trace_add('write',lambda *_:view._safe(load))
-    ttk.Button(panel,text='Nghiệp vụ bổ sung (thu tiền, ưu đãi...)',command=more).pack(anchor='w',pady=(6,0));load()
+    ttk.Button(panel,text='Nghiệp vụ bổ sung (thu tiền, điều chỉnh đơn...)',command=more).pack(anchor='w',pady=(6,0));load()

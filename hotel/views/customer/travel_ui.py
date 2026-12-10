@@ -116,18 +116,6 @@ def home(view):
         label(info,'Từ '+str(item['price'])+' / đêm',14,ORANGE,bold=True).pack(anchor='w',pady=(3,8))
         btn(info,'Xem phòng',lambda n=item['name']:(view.type_name.set(n),view.show_rooms()),'light').pack(fill='x')
     if not items:label(grid,'Chưa có loại phòng.',11,MUTED,BG).pack() 
-    offers = view.c.promotions(public=True)
-    if offers:
-        area = section(view)
-        title(area, 'Chương trình khuyến mãi')
-        offer_grid = frame(area, BG)
-        offer_grid.pack(fill='x')
-        for index, offer in enumerate(offers[:3]):
-            tile = card(offer_grid, padx=14, pady=12)
-            tile.grid(row=0, column=index, sticky='nsew', padx=4)
-            offer_grid.columnconfigure(index, weight=1, uniform='offers')
-            label(tile, offer['name'], 14, DARK, bold=True, wraplength=240).pack(anchor='w')
-            label(tile, f"Mã: {offer['code']} · Đến {offer['ends_on']}", 10, MUTED).pack(anchor='w')
     features(view);footer(view)
 
 def rooms(view):
@@ -320,14 +308,14 @@ def checkout(view,room):
     layout=frame(p,BG);layout.pack(fill='x');layout.columnconfigure(0,weight=3);layout.columnconfigure(1,weight=2)
     form=card(layout,padx=20,pady=18);form.grid(row=0,column=0,sticky='nsew',padx=(0,12));summary=card(layout,padx=17,pady=16);summary.grid(row=0,column=1,sticky='new')
     label(form,'Thông tin người đặt phòng',17,bold=True).pack(anchor='w');label(form,'Thông tin liên hệ lấy từ tài khoản đã đăng nhập.',10,MUTED).pack(anchor='w',pady=(4,14))
-    defaults={'name':account['name'],'phone':account.get('phone') or '','email':account.get('email') or '', 'guests':room.get('search_guests',view.guests.get()),'checkin':room.get('search_checkin',view.start.get()),'checkout':room.get('search_checkout',view.end.get()),'promotion_code':'','notes':''}
+    defaults={'name':account['name'],'phone':account.get('phone') or '','email':account.get('email') or '', 'guests':room.get('search_guests',view.guests.get()),'checkin':room.get('search_checkin',view.start.get()),'checkout':room.get('search_checkout',view.end.get()),'notes':''}
     view._booking_fields={k:tk.StringVar(value=str(v)) for k,v in defaults.items()};f=view._booking_fields;view._booking_room=room;view._booking_account=True;refresh_booking_dates(f['checkin'],f['checkout'])
     for k,txt in [('name','Họ tên'),('phone','Số điện thoại'),('email','Email xác nhận')]:
         label(form,txt,10,MUTED,bold=True).pack(anchor='w',pady=(4,4));ttk.Entry(form,style='Travel.TEntry',textvariable=f[k],state='readonly').pack(fill='x',ipady=6)
     if not defaults['phone']:btn(form,'Bổ sung số điện thoại trong tài khoản',view.show_account,'light').pack(fill='x',pady=5)
     rule(form);label(form,'Chi tiết kỳ lưu trú',16,bold=True).pack(anchor='w')
     fields=frame(form);fields.pack(fill='x',pady=10)
-    for i,(k,txt) in enumerate([('checkin','Nhận phòng'),('checkout','Trả phòng'),('guests','Số khách'),('promotion_code','Mã ưu đãi')]):
+    for i,(k,txt) in enumerate([('checkin','Nhận phòng'),('checkout','Trả phòng'),('guests','Số khách')]):
         cell=frame(fields);cell.grid(row=i//2,column=i%2,sticky='ew',padx=5,pady=5);fields.columnconfigure(i%2,weight=1)
         label(cell,txt,10,MUTED,bold=True).pack(anchor='w',pady=(0,5))
         if k in ('checkin','checkout'):booking_date_entry(cell,f[k],f['checkin'],f['checkout'],12).pack(fill='x',ipady=4)
@@ -343,7 +331,7 @@ def checkout(view,room):
     pay=btn(summary,'Tiếp tục thanh toán  →',view._submit_booking,'book');pay.pack(fill='x',pady=(12,5))
     def quote():
         try:
-            ids=room.get('room_ids') or [room['id']];q=view.c.quote_rooms(ids,f['checkin'].get(),f['checkout'].get(),f['guests'].get());price.configure(text=f"{q['total']:,.0f} đ");note.configure(text=f"{len(q['nights'])} đêm · {len(ids)} phòng\nTổng tiền phòng trước ưu đãi.");pay.configure(state='normal' if defaults['phone'] else 'disabled')
+            ids=room.get('room_ids') or [room['id']];q=view.c.quote_rooms(ids,f['checkin'].get(),f['checkout'].get(),f['guests'].get());price.configure(text=f"{q['total']:,.0f} đ");note.configure(text=f"{len(q['nights'])} đêm · {len(ids)} phòng\nTổng tiền phòng dự kiến.");pay.configure(state='normal' if defaults['phone'] else 'disabled')
         except Exception as exc:price.configure(text='Chưa có báo giá');note.configure(text=str(exc));pay.configure(state='disabled')
     btn(summary,'Cập nhật báo giá',quote,'light').pack(fill='x');label(summary,'Thanh toán trực tuyến qua VNPay.\nGiá và tình trạng phòng được xác minh lại khi đặt.',10,MUTED,wraplength=300,justify='left').pack(anchor='w',pady=10)
     def changed(*_):
@@ -375,13 +363,13 @@ def services(view):
     for i,cat in enumerate(cats,1):
         btn(tabs,cat,lambda c=cat:draw(c),'plain').grid(row=i//5,column=i%5,sticky='ew',padx=3,pady=3)
     for i in range(5):tabs.columnconfigure(i,weight=1)
-    draw();view._public_promotions();footer(view)
+    draw();footer(view)
 
 def history(view,booking_code='',phone=''):
     if not view.c.user:
         view._travel_login_target='lookup';view.app.show_login();return
     view._remember_page('lookup');view._clear();p=section(view);title(p,'Đặt phòng của tôi','Theo dõi đơn đặt, tiền phòng, giao dịch và hóa đơn.')
-    top=frame(p,BG);top.pack(fill='x');btn(top,'Làm mới',lambda:history(view,booking_code),'light').pack(side='right');btn(top,'Liên kết đơn tại quầy',view.request_old_history,'plain').pack(side='right',padx=6)
+    top=frame(p,BG);top.pack(fill='x');btn(top,'Làm mới',lambda:history(view,booking_code),'light').pack(side='right')
     try:records=view.c.customer_history()
     except Exception as exc:error(view,exc);return
     tabs=frame(p,BG);tabs.pack(fill='x',pady=10);area=frame(p,BG);area.pack(fill='x');buttons={}
@@ -430,7 +418,7 @@ def account(view):
     view._remember_page('account');view._clear();p=section(view);title(p,'Tài khoản của tôi','Quản lý thông tin cá nhân và kỳ lưu trú.')
     grid=frame(p,BG);grid.pack(fill='x');grid.columnconfigure(1,weight=1);left=card(grid,padx=16,pady=14);left.grid(row=0,column=0,sticky='ns',padx=(0,12));main=frame(grid,BG);main.grid(row=0,column=1,sticky='nsew')
     label(left,user['name'],16,bold=True,wraplength=200).pack(anchor='w');label(left,user.get('email') or 'Chưa có email',10,MUTED,wraplength=200).pack(anchor='w',pady=5);rule(left)
-    for txt,fn in [('Đặt phòng của tôi',view.show_lookup),('Sửa hồ sơ',view.edit_customer_profile),('Cập nhật số điện thoại',view.update_phone),('Đổi mật khẩu',view.app.change_password),('Liên kết đơn tại quầy',view.request_old_history),('Áp dụng khuyến mãi',view.apply_customer_promotion),('Dịch vụ & chi phí',view.customer_booking_costs)]:btn(left,txt,fn,'light').pack(fill='x',pady=3)
+    for txt,fn in [('Đặt phòng của tôi',view.show_lookup),('Sửa hồ sơ',view.edit_customer_profile),('Cập nhật số điện thoại',view.update_phone),('Đổi mật khẩu',view.app.change_password),('Dịch vụ & chi phí',view.customer_booking_costs)]:btn(left,txt,fn,'light').pack(fill='x',pady=3)
     info=card(main,padx=18,pady=16);info.pack(fill='x');label(info,'Thông tin tài khoản',17,bold=True).pack(anchor='w');label(info,'Email: '+(user.get('email') or 'Chưa có')+(' · Đã xác minh' if user.get('email_verified') else ''),11,GREEN if user.get('email_verified') else MUTED,wraplength=550,justify='left').pack(anchor='w',pady=8);label(info,'Điện thoại: '+(user.get('phone') or 'Chưa cập nhật'),11).pack(anchor='w');rule(info)
     label(info,f"{profile['booking_count']} đơn đặt   ·   {profile['stay_count']} lượt lưu trú",13,bold=True).pack(anchor='w');label(info,'Đã thanh toán: '+str(profile['paid_total']),12,GREEN,bold=True).pack(anchor='w',pady=6);btn(info,'Xem lịch sử đặt phòng',view.show_lookup).pack(anchor='w',pady=7)
     box=card(main,padx=18,pady=16);box.pack(fill='x',pady=12);label(box,'Hóa đơn của tôi',17,bold=True).pack(anchor='w')

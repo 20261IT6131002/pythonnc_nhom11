@@ -8,7 +8,7 @@ from hotel.views.components.widget_helpers import date_entry, pretty
 from hotel.views.components.scrolling import scroll_panel
 from hotel.views.admin.modern_workspace import frame,card,label,button,BG,WHITE,INK,MUTED,EDGE,TEAL,FONT
 
-STATES={'available':('Trống','#e9f7ef','#23734c'),'reserved':('Đã đặt','#fff2da','#926016'),'occupied':('Có khách','#e6f2fb','#1c6593'),'inactive':('Ngừng bán','#edf0f3','#66717b')}
+STATES={'dirty':('Chờ dọn','#fff2da','#926016'),'available':('Trống','#e9f7ef','#23734c'),'reserved':('Đã đặt','#fff2da','#926016'),'occupied':('Có khách','#e6f2fb','#1c6593'),'inactive':('Ngừng bán','#edf0f3','#66717b')}
 
 def board(view,embedded=False):
     from hotel.views.receptionist.frontdesk import open_booking
@@ -47,7 +47,6 @@ def board(view,embedded=False):
         if not admin:button(quick,name,lambda k=key:open_queue(k),i==0).pack(side='left',padx=(0,5))
     if not admin:
         button(quick,'Dịch vụ',lambda:(setattr(view,'service_order_filters',{'status':'open'}),view._on_nav('service_orders'))).pack(side='right')
-    button(quick,'Đối soát',safe(view._review_online_payment)).pack(side='right',padx=5)
     filters=card(view.body,padx=10,pady=8);filters.pack(fill='x',pady=(0,8))
     label(filters,'Ngày',10,MUTED).pack(side='left');date_entry(filters,day,10,min_date=hotel_today).pack(side='left',padx=4)
     button(filters,'Xem ngày',safe(lambda:load())).pack(side='left')
@@ -68,6 +67,12 @@ def board(view,embedded=False):
         title,bg,fg=STATES[room['status']]
         label(detail,'Phòng '+str(room['number']),23,bold=True).pack(anchor='w');label(detail,title,10,fg,bg,True,padx=8,pady=5).pack(anchor='w',pady=5)
         label(detail,room['type'],12,bold=True,wraplength=165,justify='left').pack(anchor='w');label(detail,f"Tầng {room['floor']} · {room['capacity']} khách",10,MUTED).pack(anchor='w',pady=5)
+        if room['status']=='dirty':
+            def cleaned():
+                from tkinter import messagebox
+                if messagebox.askyesno('Dọn phòng','Xác nhận đã dọn sạch phòng?',parent=view):
+                    view.c.mark_room_ready(room['id']);load()
+            button(actions,'Đã dọn xong',safe(cleaned),True).pack(fill='x')
         if room.get('booking_code'):
             r=records.get(room['booking_code'])
             if not r:label(detail,'Đơn đã thay đổi. Hãy làm mới.',10,MUTED,wraplength=160).pack(anchor='w');return
@@ -107,7 +112,7 @@ def board(view,embedded=False):
             if floor.get() not in vals:floor.set(vals[0])
         finally:loading=False
         for w in queue.winfo_children()+legend.winfo_children():w.destroy()
-        for name,key in [('Chờ nhận phòng','arrivals'),('Đến hạn trả','departures'),('Chờ xác nhận','pending')]:
+        for name,key in [('Chờ nhận phòng','arrivals'),('Đến hạn trả','departures'),('Chờ thanh toán','pending')]:
             items=overview.get(key,[]);label(queue,f'{name} ({len(items)})',10,TEAL,bold=True).pack(anchor='w',pady=(8,4))
             for r in items:button(queue,f"{r['customer']}\nPhòng {r['room']}",lambda r=r,k=key:open_queue(k,r),anchor='w').pack(fill='x',pady=3)
             if not items:label(queue,'Không có đơn',9,MUTED).pack(anchor='w')
@@ -129,7 +134,7 @@ def work_page(view,panel,row,transition,checkout,details,reopen):
         if page.winfo_exists():page.destroy()
         if panel.winfo_exists():panel.pack(fill='both',expand=True)
     def run(fn):close();view._safe(fn)
-    heading=frame(page,BG);heading.pack(fill='x',pady=(0,8));button(heading,'← Danh sách',close).pack(side='left');label(heading,{'confirmed':'Nhận phòng / Check-in','checked_in':'Thanh toán / Check-out','pending':'Xác nhận đặt phòng'}.get(status,'Chi tiết đặt phòng'),18,INK,BG,True).pack(side='left',padx=10)
+    heading=frame(page,BG);heading.pack(fill='x',pady=(0,8));button(heading,'← Danh sách',close).pack(side='left');label(heading,{'confirmed':'Nhận phòng / Check-in','checked_in':'Thanh toán / Check-out','pending':'Thanh toán tiền phòng'}.get(status,'Chi tiết đặt phòng'),18,INK,BG,True).pack(side='left',padx=10)
     footer=card(page,padx=10,pady=8);footer.pack(side='bottom',fill='x');button(footer,'Chi tiết đầy đủ',lambda:run(details)).pack(side='left')
     body=scroll_panel(page,BG);body.columnconfigure(0,weight=3);body.columnconfigure(1,weight=2)
     left=frame(body,BG);left.grid(row=0,column=0,sticky='nsew',padx=(0,8));right=card(body,padx=14,pady=14);right.grid(row=0,column=1,sticky='new')
@@ -146,5 +151,7 @@ def work_page(view,panel,row,transition,checkout,details,reopen):
         checked=tk.BooleanVar();primary=button(footer,'Xác nhận nhận phòng',lambda:run(lambda:transition('checked_in','Nhận phòng')),True);primary.pack(side='right');primary.configure(state='disabled');ttk.Checkbutton(task,text='Đã kiểm tra giấy tờ và phòng sẵn sàng',variable=checked,command=lambda:primary.configure(state='normal' if checked.get() else 'disabled')).pack(anchor='w',pady=8);action('Đổi ngày',view._reschedule_booking);action('Không đến',lambda:transition('no_show','Đánh dấu không đến'))
     elif status=='checked_in':
         label(task,'Kiểm tra chi phí phát sinh trước khi chốt hóa đơn.',10,MUTED,wraplength=280).pack(anchor='w',pady=8);action('Dịch vụ & chi phí',view._booking_service_details);action('Chuyển phòng',view._transfer_booking_room);action('Gia hạn',view._reschedule_booking);button(footer,'Thanh toán & trả phòng',lambda:run(checkout),True).pack(side='right')
-    elif status=='pending':button(footer,'Xác nhận đơn',lambda:run(lambda:transition('confirmed','Xác nhận đặt phòng')),True).pack(side='right')
+    elif status=='pending':
+        if data.get('online_payment'):label(task,'Chờ VNPay xác minh tự động. Không cần lễ tân duyệt.',10,MUTED,wraplength=280).pack(anchor='w')
+        else:button(footer,'Thu đủ tiền phòng',lambda:run(lambda:view._collect_room_payment(row)),True).pack(side='right')
     if status in ('pending','confirmed'):action('Hủy đơn',lambda:transition('cancelled','Hủy đặt phòng'))

@@ -6,37 +6,6 @@ from hotel.views.components.widget_helpers import add_tree, center_dialog, choic
 
 
 class BillingScreenMixin:
-    def _review_online_payment(self):
-        rows = self.c.online_payment_queue()
-        if not rows:
-            raise ValueError('Không có yêu cầu thanh toán online chờ đối soát.')
-        choices=[f"{r['booking_id']} - {r['code']} / {r['customer']} / {r['state']}" for r in rows]
-        selected=form_dialog(self,'Yêu cầu thanh toán online',[('booking','Chọn đơn',choices[0],choices)])
-        if selected is None: return
-        item=next(r for r in rows if r['booking_id']==choice_id(selected['booking']))
-        if item['state']=='expired':
-            values=form_dialog(self,'Đơn hết hạn · Đối soát khoản tiền đến muộn',[('action','Kết quả','Chưa nhận tiền',['Chưa nhận tiền','Đã nhận chuyển khoản']),('amount','Số tiền thực nhận',''),('reference','Mã giao dịch',item['reference']),('note','Ghi chú xử lý','')])
-            if values is not None:
-                approve = values['action']=='Đã nhận chuyển khoản'
-                if approve and not messagebox.askyesno('Xác nhận','Đã kiểm tra tiền thực nhận? Đơn sẽ hủy, không giữ lại phòng. Giao dịch đến muộn cần liên hệ lễ tân xử lý ngoài hệ thống.',parent=self): return
-                self.c.review_booking_payment(item['booking_id'],approve,values['amount'],values['reference'],values['note'])
-                self._done('Đã ghi nhận khoản tiền đến muộn. Lễ tân xử lý trực tiếp với khách ngoài hệ thống.' if approve else 'Đã lưu kết quả đối soát.')
-            return
-        values=form_dialog(self,'Đối soát thanh toán tiền phòng',[
-            ('code','Mã đơn',item['code'],[item['code']]),
-            ('required','Số tiền cần thu',item['amount'],[item['amount']]),
-            ('method','Hình thức',item['method'],[item['method']]),
-            ('claimed','Mã khách gửi',item['reference'],[item['reference']]),
-            ('action','Kết quả kiểm tra','Chưa kiểm tra',['Chưa kiểm tra','Đã nhận đủ tiền','Từ chối']),
-            ('amount','Số tiền thực nhận (VND)',''),
-            ('reference','Mã giao dịch/phiếu thu đối soát',''),
-            ('note','Lý do từ chối','')])
-        if values is None or values['action']=='Chưa kiểm tra': return
-        approve=values['action']=='Đã nhận đủ tiền'
-        if approve and not messagebox.askyesno('Xác nhận đối soát','Bạn đã kiểm tra ngân hàng hoặc tiền mặt thực nhận? Chỉ xác nhận khi tiền thực sự đã về.',parent=self): return
-        result=self.c.review_booking_payment(item['booking_id'],approve,values['amount'],values['reference'],values['note'])
-        self._done('Đã xác minh thanh toán và xác nhận đặt phòng.' if result['state']=='verified' else 'Đã lưu kết quả đối soát.')
-
     def _invoice(self):
         row = self._chosen()
         preview=self.c.checkout_preview(row['id'])
@@ -89,12 +58,14 @@ class BillingScreenMixin:
         summary.pack(fill='x', pady=(0, 14))
         for label, val in [('Tiền phòng', info['room_amount']),
                            ('Tiền dịch vụ', info['services_amount']),
-                           ('Giảm giá', info['discount_amount']),
+                           ('Điều chỉnh giá lịch sử', info['discount_amount']),
                            ('TỔNG CỘNG', info['total_amount']),
                            ('Đã thu tiền phòng', info['deposit_total']),
                            ('Đã thanh toán thêm', info['payment_total']),
                            ('Thực tế đã thu', info['net_paid']),
                            ('CÒN THIẾU', info['due'])]:
+            if label == 'Điều chỉnh giá lịch sử' and val in (None, '', '0 ₫', '0 đ', '0 VND', '0'):
+                continue
             is_bold = label in ('TỔNG CỘNG', 'CÒN THIẾU', 'Thực tế đã thu')
             tint = PANEL_TINT if is_bold else WHITE
             line = tk.Frame(summary, bg=tint, padx=8, pady=2)

@@ -153,10 +153,10 @@ class AssistantPanel(ChatPanel):
         except (InvalidOperation,KeyError,TypeError): total='Kiểm tra khi lưu'
         tk.Frame(left,bg=EDGE,height=1).pack(fill='x',pady=10)
         label(left,'Tiền phòng dự kiến',10,MUTED).pack(anchor='w');tk.Label(left,text=total,bg=WHITE,fg=DEEP,font=(TITLE_FONT,17)).pack(anchor='w')
-        label(left,'Đổi ngày hoặc phòng qua hội thoại để kiểm tra lại giá. Chưa trừ ưu đãi.',9,MUTED,wraplength=250,justify='left').pack(anchor='w',pady=7)
+        label(left,'Đổi ngày hoặc phòng qua hội thoại để kiểm tra lại giá.',9,MUTED,wraplength=250,justify='left').pack(anchor='w',pady=7)
         tk.Label(right,text='Thông tin khách hàng',bg=WHITE,fg=NAVY,font=(TITLE_FONT,17)).pack(anchor='w')
         fields={}
-        for key,caption,val,readonly in [('name','Họ và tên',account.get('name'),True),('phone','Số điện thoại',account.get('phone'),True),('email','Email',account.get('email'),True),('promotion_code','Mã khuyến mãi','',False),('notes','Ghi chú',quote.get('notes'),False)]:
+        for key,caption,val,readonly in [('name','Họ và tên',account.get('name'),True),('phone','Số điện thoại',account.get('phone'),True),('email','Email',account.get('email'),True),('notes','Ghi chú',quote.get('notes'),False)]:
             label(right,caption,9,MUTED).pack(anchor='w',pady=(5,1));var=tk.StringVar(value=str(val or ''));fields[key]=var
             ttk.Entry(right,textvariable=var,width=1,state='readonly' if readonly else 'normal').pack(fill='x',ipady=3)
         result=None

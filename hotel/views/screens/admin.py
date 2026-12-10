@@ -262,7 +262,7 @@ class AdminScreenMixin:
     def _add_user(self):
         values = form_dialog(self, 'Cấp tài khoản nhân viên qua Gmail',
             [('username', 'Tên đăng nhập', ''), ('name', 'Họ tên', ''),
-             ('role', 'Vai trò', 'receptionist', ['receptionist', 'admin']),
+             ('role', 'Vai trò', 'receptionist', ['receptionist']),
              ('phone', 'Số điện thoại nhân viên', ''),
              ('email', 'Gmail nhận mật khẩu tạm', ''),
              ('position', 'Chức vụ', 'Lễ tân')])

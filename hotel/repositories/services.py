@@ -1,8 +1,8 @@
-"""Read models for service orders and promotions."""
+"""Read models for service orders."""
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload
 
-from hotel.models.entities import (Booking, Customer, HotelService, Promotion, Room, ServiceCategory,
+from hotel.models.entities import (Booking, Customer, HotelService, Room, ServiceCategory,
                                    ServiceCategoryAssignment, ServiceDetails, ServiceOrder, ServiceUsage)
 
 
@@ -40,7 +40,7 @@ class ServiceRepository:
                 Customer.phone.contains(query, autoescape=True),
                 ServiceOrder.service_name.icontains(query, autoescape=True)))
         if status == 'open':
-            statement = statement.where(ServiceOrder.status.in_(('pending', 'confirmed')))
+            statement = statement.where(ServiceOrder.status.in_(('pending', 'confirmed', 'paid', 'in_progress')))
         elif status:
             statement = statement.where(ServiceOrder.status == status)
         if created_from is not None:
@@ -56,6 +56,3 @@ class ServiceRepository:
     def booking_usages(self, booking_id):
         return self.db.scalars(select(ServiceUsage).where(ServiceUsage.booking_id == booking_id)
             .options(joinedload(ServiceUsage.service)).order_by(ServiceUsage.id.desc())).all()
-
-    def promotions(self):
-        return self.db.scalars(select(Promotion).order_by(Promotion.id.desc())).all()

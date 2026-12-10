@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk
 from hotel.views.customer.theme import (BACKGROUND, EDGE, FONT, GOLD, GOLD_LIGHT,
                                            INK, MUTED, NAVY, WHITE, brand)
 from hotel.views.components.widget_helpers import error, form_dialog
+from hotel.services.auth import PasswordResetExpired
 
 
 DEEP_BLUE = '#650f0d'
@@ -197,6 +198,8 @@ class LoginView(tk.Frame):
             self._bind_form_scroll(child)
 
     def _switch(self, mode):
+        if mode != 'forgot_password':
+            self.c.cancel_password_reset()
         if mode not in ('register', 'register_otp'):
             self.pending_registration = None
         if not mode.startswith('forgot'):
@@ -256,26 +259,45 @@ class LoginView(tk.Frame):
             self._link('← Chỉnh sửa thông tin đăng ký', 'register')
             field.bind('<Return>', lambda _event: self._register())
         elif self.mode == 'forgot':
-            self._progress(('1. Email', '2. OTP & mật khẩu', '3. Hoàn tất'), 0)
+            self._progress(('1. Email', '2. OTP', '3. Mật khẩu', '4. Hoàn tất'), 0)
             self._heading('', 'Quên mật khẩu',
                           'Nhập địa chỉ email đã xác minh để nhận mã khôi phục.')
             field = self._field('email', 'Email đã đăng ký', initial=self.pending_reset_email or '')
             self._button('Gửi mã xác minh', self._send_reset_otp)
             field.bind('<Return>', lambda _event: self._send_reset_otp())
-        else:
-            self._progress(('1. Email', '2. OTP & mật khẩu', '3. Hoàn tất'), 1)
-            self._heading('', 'Đặt lại mật khẩu', 'Nhập mã OTP và mật khẩu mới. Mã được xác minh khi bạn gửi biểu mẫu.')
+        elif self.mode == 'forgot_otp':
             if not self.pending_reset_email:
                 self._switch('forgot')
                 return
+            self._progress(('1. Email', '2. OTP', '3. Mật khẩu', '4. Hoàn tất'), 1)
+            self._heading('', 'Xác minh mã OTP',
+                          'Nhập mã 6 chữ số được gửi tới email của bạn. Mã có hiệu lực 10 phút.')
             self._label(self.panel, self.pending_reset_email, 10, DEEP_BLUE).pack(anchor='w', pady=(0,8))
             field = self._field('otp', 'Mã OTP 6 chữ số')
-            self._field('password', 'Mật khẩu mới (ít nhất 8 ký tự)', secret=True)
-            self._field('confirmation', 'Nhập lại mật khẩu mới', secret=True)
-            self._button('Xác minh và đổi mật khẩu', self._reset_password)
+            self._button('Xác nhận mã OTP', self._verify_reset_otp)
             self._button('Gửi lại mã xác minh', self._resend_reset_otp, False)
             self._link('← Đổi địa chỉ email', 'forgot')
+            field.bind('<Return>', lambda _event: self._verify_reset_otp())
+        elif self.mode == 'forgot_password':
+            if not self.pending_reset_email:
+                self._switch('forgot')
+                return
+            self._progress(('1. Email', '2. OTP', '3. Mật khẩu', '4. Hoàn tất'), 2)
+            self._heading('', 'Đặt lại mật khẩu', 'Email đã được xác minh. Hãy tạo mật khẩu mới trong thời hạn xác minh (tối đa 5 phút).')
+            self._label(self.panel, '✓  Xác minh OTP thành công', 10, '#147653', weight='bold').pack(anchor='w', pady=(0,8))
+            field = self._field('password', 'Mật khẩu mới (ít nhất 8 ký tự)', secret=True)
+            self._field('confirmation', 'Nhập lại mật khẩu mới', secret=True)
+            self._button('Cập nhật mật khẩu', self._reset_password)
+            self._link('← Yêu cầu mã OTP mới', 'forgot')
             self.fields['confirmation'].bind('<Return>', lambda _event: self._reset_password())
+        elif self.mode == 'forgot_done':
+            self._progress(('1. Email', '2. OTP', '3. Mật khẩu', '4. Hoàn tất'), 3)
+            self._label(self.panel, '✓', 30, '#147653').pack(anchor='w')
+            self._heading('', 'Đổi mật khẩu thành công', 'Bạn có thể đăng nhập bằng mật khẩu mới.')
+            field = self._button('Quay lại đăng nhập', lambda: self._switch('login'))
+        else:
+            self._switch('login')
+            return
         self._draw_cover()
         self._bind_form_scroll(self.panel)
         for widget in (self.form_canvas, self.right, self.form_scroll):
@@ -389,15 +411,31 @@ class LoginView(tk.Frame):
         except Exception as exc:
             error(self, exc)
 
-    def _reset_password(self):
+    def _verify_reset_otp(self):
         if self.mode != 'forgot_otp' or not self.pending_reset_email:
             return
         try:
-            self.c.reset_password_with_otp(self.pending_reset_email, self._value('otp'),
-                                           self._value('password'),
-                                           self._value('confirmation'))
-            messagebox.showinfo('GrandStay', 'Đã đổi mật khẩu. Hãy đăng nhập lại.',
-                                parent=self.winfo_toplevel())
-            self._switch('login')
+            self.c.verify_password_reset_otp(self.pending_reset_email, self._value('otp'))
         except Exception as exc:
             error(self, exc)
+            return
+        self._switch('forgot_password')
+
+    def _reset_password(self):
+        if self.mode != 'forgot_password' or not self.pending_reset_email:
+            return
+        try:
+            self.c.complete_password_reset(self._value('password'), self._value('confirmation'))
+        except PasswordResetExpired as exc:
+            error(self, exc)
+            self._switch('forgot')
+            return
+        except Exception as exc:
+            error(self, exc)
+            return
+        self.pending_reset_email = None
+        self._switch('forgot_done')
+
+    def destroy(self):
+        self.c.cancel_password_reset()
+        super().destroy()

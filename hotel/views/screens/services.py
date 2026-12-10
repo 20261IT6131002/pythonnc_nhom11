@@ -8,12 +8,15 @@ from hotel.views.components.service_forms import request_service_dialog
 from hotel.views.components.service_details import show_booking_services
 from hotel.views.components.service_picker import bind_service_table, service_search_key
 from hotel.views.pages import TABLE_COLUMNS
+from hotel.views.components.service_media import presentation_dialog
 
 
 class ServicesScreenMixin:
     def _services_tab(self):
         categories = self.c.service_categories()
         items = self.c.service_catalog()
+        if not self.admin:
+            items = [row for row in items if row['active']]
         category_id = getattr(self, 'service_category_id', None)
         category = next((row for row in categories if row['id'] == category_id), None)
         self.service_category_id = category['id'] if category else None
@@ -86,14 +89,20 @@ class ServicesScreenMixin:
             self._button(actions, 'Sửa / bật tắt', lambda: self._edit_service(True))
             ttk.Button(actions, text='Xóa dịch vụ', command=lambda: self._safe(self._delete_service),
                        style='Danger.TButton').pack(side='left')
+        self._button(actions, 'Xem chi tiết / ảnh', lambda: self._service_presentation(False))
+        if self.admin:
+            self._button(actions, 'Sửa ảnh & chi tiết', lambda: self._service_presentation(True), True)
         ttk.Label(panel, text=category['name'], style='FormTitle.TLabel').pack(anchor='w')
         self.rows = [row for row in items if row['category_id'] == category['id']]
         columns = [column for column in TABLE_COLUMNS['services'] if column[0] != 'category']
         self.tree = add_tree(panel, columns, self.rows)
-        if self.admin:
-            bind_service_table(self.tree, lambda _item: self._safe(lambda: self._edit_service(True)))
+        bind_service_table(self.tree, lambda _item: self._safe(lambda: self._service_presentation(False)))
         message = f'{len(self.rows)} dịch vụ' if self.rows else 'Loại này chưa có dịch vụ.'
         ttk.Label(panel, text=message).pack(anchor='w', pady=(6, 0))
+
+    def _service_presentation(self, edit):
+        if presentation_dialog(self, self.c, self._chosen(), edit=edit):
+            self._done('Đã lưu ảnh và chi tiết dịch vụ.')
 
     def _edit_service_category(self, edit):
         row = self._chosen() if edit else None
@@ -139,17 +148,37 @@ class ServicesScreenMixin:
             self._done('Đã xóa dịch vụ.')
 
     def _request_service(self):
-        if request_service_dialog(self, self.c) is not None:
-            self._done('Đã xác nhận yêu cầu dịch vụ.')
+        from hotel.views.components.service_forms import collect_service_cart
+        result=request_service_dialog(self,self.c)
+        if result is not None:
+            paid=collect_service_cart(self,self.c,result)
+            self._done('Đã thu đủ tiền các dịch vụ.' if paid else 'Đã tạo yêu cầu. Hãy thu đủ tiền trước khi phục vụ.')
 
     def _service_order_status(self, status):
-        self.c.set_service_order_status(self._chosen()['id'], status)
-        self._done('Đã hoàn thành và ghi tiền dịch vụ vào bảng kê của đơn.' if status == 'completed'
-                   else 'Đã hủy yêu cầu dịch vụ.')
+        row = self._chosen()
+        labels={'confirmed':'Xác nhận khả dụng; khách sẽ thanh toán?', 'in_progress':'Bắt đầu phục vụ?', 'completed':'Xác nhận hoàn thành (không thu lại tiền)?', 'cancelled':'Từ chối/hủy yêu cầu chưa thanh toán?'}
+        if not messagebox.askyesno('GrandStay',labels[status],parent=self):return
+        self.c.set_service_order_status(row['id'],status)
+        self._done('Đã cập nhật yêu cầu dịch vụ.')
+
+    def _collect_service_payment(self, row=None):
+        from hotel.views.components.widget_helpers import form_dialog
+        row=row or self._chosen()
+        if row['status']!='confirmed':raise ValueError('Chọn yêu cầu đang chờ thanh toán.')
+        values=form_dialog(self,'Thu đủ tiền dịch vụ tại quầy',[
+            ('amount','Số tiền phải thu (VNĐ)',row['amount_raw']),
+            ('method','Phương thức','cash',['cash','bank_transfer','card_manual']),
+            ('reference','Mã giao dịch ngân hàng/thẻ','')],locked_fields=('amount',))
+        if values is None:self.render();return
+        if not messagebox.askyesno('Xác nhận thực thu','Đã thực nhận đủ số tiền? Chỉ xác nhận sau khi kiểm tra.',parent=self):self.render();return
+        self.c.collect_service_payment(row['id'],values['amount'],values['method'],values['reference'])
+        if not self.admin and self.current_tab=='service_orders':
+            self.service_order_filters={'status':'paid'};self._service_selected=str(row['id'])
+        self._done('Đã thu đủ tiền dịch vụ. Có thể phục vụ.')
 
     def _service_orders_tab(self):
         saved = getattr(self, 'service_order_filters', {})
-        statuses = {'Tất cả': '', 'Chưa hoàn thành': 'open', 'Yêu cầu cũ': 'pending', 'Đã xác nhận': 'confirmed',
+        statuses = {'Tất cả': '', 'Chưa hoàn thành': 'open', 'Chờ xác nhận': 'pending', 'Chờ thanh toán': 'confirmed', 'Đã thanh toán':'paid', 'Đang phục vụ':'in_progress',
                     'Đã hoàn thành': 'completed', 'Đã hủy': 'cancelled'}
         query = tk.StringVar(value=saved.get('query', ''))
         status = tk.StringVar(value=next(label for label, value in statuses.items()

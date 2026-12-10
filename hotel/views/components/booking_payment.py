@@ -1,7 +1,8 @@
 """Shared VNPay online prepayment window for regular bookings, chatbot and lookup."""
 from decimal import Decimal
 import tkinter as tk
-from tkinter import ttk, filedialog
+from hotel.views.components.presentation import display_datetime
+from tkinter import ttk, filedialog, messagebox
 import webbrowser
 from hotel.views.components.widget_helpers import error
 
@@ -66,13 +67,14 @@ def show_booking_payment(parent, controller, code, on_verified=None, *, checkout
         return w
 
     label(f"Mã tham chiếu: {code} · Phòng {data['room']}", True, target=summary)
-    label(f"{data['checkin']} → {data['checkout']} · {data['guests']} khách", target=summary)
+    label(f"{display_datetime(data['checkin'])} → {display_datetime(data['checkout'])} · {data['guests']} khách", target=summary)
 
     def fmt(value):
         return f'{Decimal(value):,.0f} VND'
 
     label('Tiền phòng: ' + fmt(data['room_amount']), target=summary)
-    label('Giảm giá: ' + fmt(data['discount']), target=summary)
+    if Decimal(data.get('discount', '0')):
+        label('Điều chỉnh giá lịch sử: ' + fmt(data['discount']), target=summary)
     label('Số tiền cần thanh toán: ' + fmt(data['amount']), True, GREEN, target=summary)
 
     if data['state'] == 'verified':
@@ -106,6 +108,12 @@ def show_booking_payment(parent, controller, code, on_verified=None, *, checkout
             srv.close()
 
     def close_dialog():
+        try:
+            waiting = controller.booking_payment_status(code)['state'] == 'submitted'
+        except Exception:
+            waiting = True
+        if waiting and not messagebox.askyesno('Chờ ngân hàng', 'Đóng cửa sổ có thể làm mất phản hồi VNPay. Không thanh toán lại nếu chưa có kết quả. Bạn vẫn muốn đóng?', parent=dlg):
+            return
         stop_server()
         if dlg.winfo_exists():
             dlg.destroy()
@@ -127,9 +135,9 @@ def show_booking_payment(parent, controller, code, on_verified=None, *, checkout
                     f"Đơn {code} đã được xác nhận thanh toán {Decimal(res['amount']):,.0f} VND.")
         if st == 'late_received':
             return (False, 'Giao dịch đến sau khi hết hạn giữ chỗ',
-                    f"Đơn {code} đã hết thời gian giữ phòng 15 phút. Khoản tiền đã được ghi nhận để Admin đối soát giao dịch ngoại lệ.")
+                    f"Đơn {code} đã hết thời gian giữ phòng 15 phút. Khoản tiền đã được ghi nhận để lưu lịch sử giao dịch ngoại lệ.")
         return (False, 'Thanh toán chưa hoàn tất',
-                res.get('review_note') or 'Giao dịch không thành công. Bạn có thể thử thanh toán lại trong thời gian giữ chỗ.')
+                res.get('review_note') or 'Chưa xác định kết quả. Không thanh toán lại.')
 
     def pay_vnpay():
         nonlocal callback_server
@@ -170,7 +178,7 @@ def show_booking_payment(parent, controller, code, on_verified=None, *, checkout
                 error(dlg, exc)
 
     receipt_button = ttk.Button(body, text='Tải phiếu thu PDF', command=receipt)
-    label('Không thanh toán khi đơn hết hạn. Nếu giao dịch trừ tiền sau khi hết hạn giữ chỗ, liên hệ lễ tân để chuyển Admin đối soát giao dịch.', False, MUTED)
+    label('Không thanh toán khi đơn hết hạn. Nếu giao dịch trừ tiền sau khi hết hạn giữ chỗ, liên hệ lễ tân để được hỗ trợ.', False, MUTED)
 
     delivered = False
 
@@ -182,17 +190,19 @@ def show_booking_payment(parent, controller, code, on_verified=None, *, checkout
         timer.config(text=(f'Giữ phòng còn {seconds // 60:02d}:{seconds % 60:02d}' if st in ('awaiting', 'submitted', 'rejected') else ''))
         labels = {
             'awaiting': 'Chờ thanh toán qua VNPay',
-            'submitted': 'Đã khởi tạo phiên VNPay · Chờ hoàn tất trên trình duyệt',
+            'submitted': 'Chờ kết quả ngân hàng · Không thanh toán lại.',
             'rejected': item.get('review_note') or 'Thanh toán chưa thành công · Vui lòng thử lại',
             'verified': f'✓ ĐẶT PHÒNG THÀNH CÔNG · Mã: {code}',
             'expired': 'Hết hạn giữ phòng · Không thanh toán thêm',
             'cancelled': 'Đơn đã hủy',
-            'late_received': 'Đã nhận tiền VNPay sau hạn · Chờ Admin đối soát',
+            'late_received': 'Đã nhận tiền VNPay sau hạn · Liên hệ lễ tân',
             'late_refunded': 'Đã hoàn tiền chuyển đến muộn',
         }
+        if st=='submitted' and seconds<=0:
+            labels['submitted']='Hết hạn giữ phòng · Chưa có kết quả ngân hàng. Không thanh toán lại.'
         status.config(text=labels.get(st, st), fg=GREEN if st == 'verified' else (WARN if st in ('rejected', 'expired', 'late_received') else NAVY))
 
-        can_pay = st in ('awaiting', 'rejected') and vnp_ready
+        can_pay = st in ('awaiting', 'rejected') and vnp_ready and seconds > 0 and (st!='rejected' or not item.get('reference') or (item.get('review_note') or '').startswith('VNPay xác nhận giao dịch lỗi.'))
         if not vnp_ready and st in ('awaiting', 'rejected'):
             info_text.config(text='Cổng VNPay chưa được cấu hình (thiếu VNPAY_TMN_CODE / VNPAY_HASH_SECRET trong .env).', fg=WARN)
         btn.config(

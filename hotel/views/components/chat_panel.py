@@ -30,7 +30,7 @@ EXAMPLES = {
               'Tìm phòng trống theo ngày'],
     'customer': ['Tìm phòng trống', 'Đặt phòng của tôi',
                  'Tìm phòng trống theo ngày'],
-    'receptionist': ['Công việc hôm nay', 'Khách nhận phòng hôm nay', 'Thanh toán chờ đối soát'],
+    'receptionist': ['Công việc hôm nay', 'Khách nhận phòng hôm nay', 'Thanh toán chờ kết quả ngân hàng'],
     'admin': ['Doanh thu 30 ngày gần đây', 'Tỷ lệ phòng đang có khách hôm nay',
               'Dịch vụ có giá trị phát sinh cao nhất'],
 }
@@ -337,7 +337,7 @@ class ChatPanel(tk.Frame):
 
         Changes to dates/room are made in chat, which rechecks availability and
         pricing. Staff can enter guest contact details, customer can add notes
-        and a promotion. No write occurs until the final Save action.
+        only. No write occurs until the final Save action.
         """
         quote = self.pending['booking']
         account = self.controller.get_current_user()
@@ -368,7 +368,6 @@ class ChatPanel(tk.Frame):
                 ('guests','Số khách',quote.get('guests'),True),
                 ('checkin','Ngày nhận',quote.get('checkin'),True),
                 ('checkout','Ngày trả',quote.get('checkout'),True),
-                ('promotion_code','Mã khuyến mãi','',False),
                 ('notes','Ghi chú',quote.get('notes'),False)]
         for i,(key,label,value,readonly) in enumerate(rows):
             tk.Label(panel, text=label, bg=WHITE, fg=self._navy, font=('Segoe UI',10)).grid(row=i,column=0,sticky='w',padx=(0,18),pady=5)
@@ -382,7 +381,7 @@ class ChatPanel(tk.Frame):
             total = 'Kiểm tra khi lưu'
         tk.Label(panel,text='Tiền phòng dự kiến',bg=WHITE,fg=self._muted,font=('Segoe UI',10)).grid(row=9,column=0,sticky='w',pady=(10,2))
         tk.Label(panel,text=total,bg=WHITE,fg=self._navy,font=('Segoe UI',14,'bold')).grid(row=9,column=1,sticky='e',pady=(10,2))
-        tk.Label(panel,text='Chưa trừ mã ưu đãi hoặc chi phí phát sinh. Đổi ngày/phòng bằng chat để nhận báo giá mới.',
+        tk.Label(panel,text='Chưa bao gồm chi phí phát sinh. Đổi ngày/phòng bằng chat để nhận báo giá mới.',
                  wraplength=370,justify='left',bg=WHITE,fg=self._muted,font=('Segoe UI',9)).grid(row=10,column=0,columnspan=2,sticky='w',pady=(5,12))
         bar = tk.Frame(panel,bg=WHITE)
         bar.grid(row=11,column=0,columnspan=2,sticky='e')

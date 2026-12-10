@@ -77,12 +77,12 @@ def admin_dashboard(view):
     from hotel.models.common import hotel_today
     from hotel.views.admin.admin_workspace import open_bookings
     s=view.c.admin_overview();body=scroll_panel(view.body,BG)
-    top=frame(body,BG);top.pack(fill='x',pady=(0,10));label(top,hotel_today().strftime('%d/%m/%Y'),11,MUTED,BG).pack(side='left');button(top,'Làm mới',lambda:view.render('dashboard')).pack(side='right');button(top,'Đối soát online ('+str(s['payment_queue'])+')',lambda:view._safe(view._review_online_payment),True).pack(side='right',padx=8)
+    top=frame(body,BG);top.pack(fill='x',pady=(0,10));label(top,hotel_today().strftime('%d/%m/%Y'),11,MUTED,BG).pack(side='left');button(top,'Làm mới',lambda:view.render('dashboard')).pack(side='right')
     kpi=frame(body,BG);kpi.pack(fill='x');entries=[('THỰC THU HÔM NAY',s['net'],'reports'),('TỶ LỆ LẤP ĐẦY',s['occupancy'],'calendar'),('PHÒNG CÓ KHÁCH',s['occupied'],'staying'),('PHÒNG KINH DOANH',s['rooms'],'rooms')]
     for i,(name,val,tab) in enumerate(entries):
         box=card(kpi,padx=14,pady=12);box.grid(row=0,column=i,sticky='nsew',padx=4,pady=3);kpi.columnconfigure(i,weight=1,uniform='kpi');label(box,name,9,MUTED,bold=True).pack(anchor='w');label(box,val,19,TEAL,bold=True,wraplength=160,justify='left').pack(anchor='w',pady=8);button(box,'Chi tiết →',lambda t=tab:view._on_nav(t)).pack(anchor='w')
     mid=frame(body,BG);mid.pack(fill='x',pady=12);mid.columnconfigure(0,weight=3);mid.columnconfigure(1,weight=2)
-    chart=card(mid,padx=14,pady=14);chart.grid(row=0,column=0,sticky='nsew',padx=(4,6));label(chart,'Dòng tiền 30 ngày',16,bold=True).pack(anchor='w');label(chart,'Thực thu = thu thanh toán + tiền đặt cọc',10,MUTED).pack(anchor='w',pady=5)
+    chart=card(mid,padx=14,pady=14);chart.grid(row=0,column=0,sticky='nsew',padx=(4,6));label(chart,'Dòng tiền 30 ngày',16,bold=True).pack(anchor='w');label(chart,'Thực thu = tiền phòng + các khoản thu thêm − điều chỉnh lịch sử',10,MUTED).pack(anchor='w',pady=5)
     try:
         from hotel.views.admin.dashboard import period_series
         from hotel.services.admin_reports import chart as chart_spec
@@ -92,7 +92,7 @@ def admin_dashboard(view):
         label(chart,'Chưa tải được biểu đồ. Xem báo cáo tài chính để kiểm tra dữ liệu.',10,MUTED,wraplength=350,justify='left').pack(anchor='w',pady=12)
     button(chart,'Mở báo cáo tài chính',lambda:view._on_nav('reports')).pack(anchor='w',pady=6)
     queue=card(mid,padx=14,pady=14);queue.grid(row=0,column=1,sticky='nsew',padx=(6,4));label(queue,'Công việc hôm nay',16,bold=True).pack(anchor='w')
-    for title,v,key in [('Chờ nhận phòng',s['arrivals'],'arrivals'),('Đến hạn trả phòng',s['departures'],'departures'),('Chờ xác nhận',s['pending'],'pending')]:
+    for title,v,key in [('Chờ nhận phòng',s['arrivals'],'arrivals'),('Đến hạn trả phòng',s['departures'],'departures'),('Chờ thanh toán',s['pending'],'pending')]:
         item=frame(queue,'#f1f6f7',padx=10,pady=9);item.pack(fill='x',pady=5);label(item,title,10,MUTED,'#f1f6f7').pack(side='left');button(item,str(v)+'  →',lambda k=key:open_bookings(view,k)).pack(side='right')
     recent=card(body,padx=14,pady=14);recent.pack(fill='x',padx=4,pady=(0,10));head=frame(recent);head.pack(fill='x');label(head,'Đặt phòng gần đây',16,bold=True).pack(side='left');button(head,'Xem tất cả',lambda:open_bookings(view,'all')).pack(side='right');add_tree(recent,[('code','Mã đặt',140),('customer','Khách hàng',180),('room','Phòng',85),('status','Trạng thái',135)],s['recent'],height=5)
 

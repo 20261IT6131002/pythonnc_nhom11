@@ -103,7 +103,7 @@ Các lớp View dùng *Mixin* để chia nhỏ phương thức mà vẫn giữ n
 | Dịch vụ | Quản lý giá và trạng thái dịch vụ, thêm phát sinh khi khách đã check-in |
 | Tài chính & Đặt cọc N4 | Thu cọc trước khi check-in, tự động chuyển đơn sang confirmed, xuất phiếu thu cọc PDF, tự động cấn trừ cọc vào hóa đơn tổng |
 | Hoàn tiền N4 | Gợi ý số tiền hoàn hủy theo chính sách ngày hủy (≥3 ngày: 100%, 1-2 ngày: 50%), ghi nhận hoàn tiền vào DB và sổ quỹ, xuất phiếu chi PDF |
-| Hóa đơn & Thanh toán N4 | Chốt tiền phòng/dịch vụ/khuyến mãi, cấn trừ cọc, thanh toán nhiều đợt, chống thu vượt, xem chi tiết cơ cấu thu chi, xuất PDF |
+| Hóa đơn & Thanh toán N4 | Chốt tiền phòng/dịch vụ, cấn trừ tiền đã thu, chống thu vượt, xem chi tiết cơ cấu thu chi, xuất PDF |
 | Báo cáo tài chính N4 | Báo cáo tài chính toàn diện (KPI Gross, Net, Deposits, Refunds, Due), cơ cấu theo loại phòng & phương thức thanh toán, xuất PDF chi tiết |
 | Email tài chính N4 | Tự động gửi email hóa đơn PDF, email xác nhận cọc PDF, email thông báo hoàn tiền PDF, biên nhận thanh toán qua SMTP |
 | Tư vấn | Chatbot **quy tắc** đọc giá, dịch vụ, phòng còn trống từ MySQL |
@@ -230,7 +230,7 @@ SELECT id, user_id, phone, position FROM employees ORDER BY id DESC;
 - Hiểu ngày tiếng Việt, ngày không có năm, ngày mai/ngày kia, số khách bằng số hoặc chữ, và ưu tiên số đêm trong cụm “2 ngày 1 đêm”. Ngày không ghi năm được hiểu là lần xuất hiện phù hợp tiếp theo.
 - Các thông tin đã nhập được giữ trong `chat_sessions.context_json`; khách chọn phòng bằng số phòng. Thay đổi ngày hoặc số khách sẽ kiểm tra lại dữ liệu phòng và giá.
 - Khách chưa đăng nhập vẫn tra cứu phòng công khai; nếu yêu cầu đặt phòng thì đăng nhập và tiếp tục draft.
-- Nút **Xác nhận đặt phòng** mở form; chỉ nút **Xác nhận và đặt phòng** trong form mới ghi booking. Khách đã đăng nhập dùng thông tin tài khoản thật; lễ tân nhập thông tin khách. Ngày, phòng, số khách trên form lấy từ báo giá đã kiểm tra; muốn sửa thì nói lại trong chat. Có thể thêm mã khuyến mãi và ghi chú.
+- Nút **Xác nhận đặt phòng** mở form; chỉ nút **Xác nhận và đặt phòng** trong form mới ghi booking. Khách đã đăng nhập dùng thông tin tài khoản thật; lễ tân nhập thông tin khách. Ngày, phòng, số khách trên form lấy từ báo giá đã kiểm tra; muốn sửa thì nói lại trong chat. Có thể thêm ghi chú.
 - Service đặt phòng kiểm tra lại giá, sức chứa, lịch phòng và lưu vào cơ sở dữ liệu đang cấu hình. Mã BK thực tế trả về trực tiếp từ service, có thể sao chép hoặc mở trang tra cứu. Gemini vẫn phân tích các yêu cầu ngoài luồng chuẩn, nhưng không viết lại kết quả giao dịch.
 - Khi gửi lại token của đơn đã tạo, hệ thống trả về mã đã lưu, không tạo đơn thứ hai.
 - Không tạo thêm bảng hoặc yêu cầu migration cho bản N5 V8. Bản ZIP không chứa `.env`, `.git`, `.venv`, hoặc thư mục backup; dùng lại `.env` của máy đang chạy.
@@ -254,3 +254,11 @@ Kiểm thử MySQL thật và Gemini cần môi trường của nhóm; không d�
 - Không tích hợp API ngân hàng/cổng thanh toán, không tự xác minh giao dịch, không dùng dữ liệu ngân hàng giả. Phương thức chuyển khoản cần đối soát thủ công.
 - `Base.metadata.create_all()` tự thêm bảng `booking_payment_requests` nếu chưa có; giữ nguyên các bảng và dữ liệu trước đó. Tài khoản MySQL cần quyền CREATE TABLE. Sao lưu database trước khi cập nhật. Đơn cũ trước V9 vẫn dùng quy trình cũ, không tự chuyển đổi trạng thái.
 - Test: `python -m pytest -q tests/test_n5_online_payment.py tests/test_n5_natural_booking.py`. Bộ test chạy trên SQLite cô lập; dùng MySQL thật để kiểm thử đồng thời và vận hành.
+
+
+## GrandStay V20 — P0
+- No new promotions (V19); historical financial records retained.
+- Check-in checks actual Vietnam date and configured time at business layer, regardless of controller flag; same-day early check-in requires explicit permission and records configured fee.
+- VNPay creates one active attempt per order; verifies exact reference, signed amount, merchant and transaction status. A shared gateway_receipts table prevents duplicate new gateway receipts across room and service payments.
+- VNPay browser callback only: no QUERYDR or manual reconciliation screen. Signed terminal failures allow retry within validity; unknown outcomes remain locked. Keep the payment window open until the bank returns. Late funds remain recorded as exceptions; no automatic refund.
+- Run main.py to create the additive gateway_receipts table. Stop old instances before applying. No .env change. P1/P2 not included.
