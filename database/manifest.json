@@ -1,7 +1,7 @@
 {
   "version": "V24",
   "snapshot_date": "2026-12-10",
-  "sha256": "f620d918232f69bb7e69b2a22690e06e007042829cc0227668ecc694ab60f73e",
+  "sha256": "1d7002c7e2a2ae88431468d4e84abd422413c9d3e3505d77be1f6edcbf1cc54e",
   "tables": {
     "amenities": 12,
     "audit_logs": 0,

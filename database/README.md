@@ -21,6 +21,15 @@ Từ thư mục dự án, dùng PowerShell. Cần MySQL 8.0, Python và PyMySQL 
 
 Nhập mật khẩu MySQL khi được hỏi; gõ `IMPORT grandstay_demo_v24` để xác nhận nhập. Script chỉ cho phép database mới/rỗng tên `grandstay_demo_*`, không xóa, không gộp, không thay thế bảng có sẵn. `--check` chỉ đọc. Nếu cần tên riêng, truyền `--database grandstay_demo_v24_test` ở cả hai lệnh. Nếu MySQL ở cổng khác, dùng `--port`.
 
+Nếu bản SQL cũ báo `Duplicate entry '' for key 'users.ix_users_phone'`, cập nhật bộ SQL và `manifest.json` đã sửa: số điện thoại chưa khai báo của ba tài khoản nhân viên được lưu là `NULL` thay cho chuỗi rỗng để giữ ràng buộc duy nhất. Database nhập dở có thể còn bảng; hãy chọn tên mới khi chạy lại, ví dụ:
+
+```powershell
+.\.venv\Scripts\python.exe database/import_demo.py --check --user root --database grandstay_demo_v24_fix
+.\.venv\Scripts\python.exe database/import_demo.py --apply --user root --database grandstay_demo_v24_fix
+```
+
+Gõ `IMPORT grandstay_demo_v24_fix` khi được hỏi. Chỉ sau khi thấy `SUCCESS`, đổi `.env` sang `MYSQL_DATABASE=grandstay_demo_v24_fix` (hoặc đổi tên database trong `DATABASE_URL` nếu chỉ dùng biến này).
+
 Sau khi `SUCCESS`, sửa riêng file `.env` của từng máy: `MYSQL_DATABASE=grandstay_demo_v24` (hoặc tên đã chọn). Giữ nguyên host, port, user, password và các API key của mình. Nếu ứng dụng dùng `grandstay_app` thay vì root, chạy trong MySQL bằng tài khoản quản trị (chỉ chạy GRANT cho tài khoản/host thật sự tồn tại):
 
 ```sql

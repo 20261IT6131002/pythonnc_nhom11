@@ -51,14 +51,16 @@ def test_batch_atomic_payment(hotel,monkeypatch):
     with f() as db:assert not db.scalars(select(ServicePayment)).all()
 
 
-def test_cart_ui(hotel,monkeypatch):
+@pytest.mark.parametrize('scaling,size', [(1.333, '800x480'), (1.667, '800x650'), (2.0, '1000x720')])
+def test_cart_ui(hotel,monkeypatch,scaling,size):
     import tkinter as tk
     from tkinter import ttk
     from hotel.views.desktop import GrandStayApp
     from hotel.views.components import service_forms
     c,f,staff,b,sid,code=setup(hotel,monkeypatch,False)
     items=cart(f,sid); app=GrandStayApp(staff)
-    app.geometry('1080x650');staff.login('staff','StrongTest123');app.update()
+    app.tk.call('tk','scaling',scaling)
+    app.geometry('1080x650');staff.login('staff','StrongTest123');app.show_staff();app.update()
     monkeypatch.setattr(service_forms,'form_dialog',lambda *a,**k:{'quantity':'2','notes':''})
     errors=[]
     def exercise():
@@ -67,10 +69,35 @@ def test_cart_ui(hotel,monkeypatch):
             def walk(w):return [w]+[v for ch in w.winfo_children() for v in walk(ch)]
             ws=walk(d); trees=[w for w in ws if isinstance(w,ttk.Treeview)]
             def button(text):return next(w for w in ws if isinstance(w,ttk.Button) and w.cget('text')==text)
+            def assert_visible(widget, bounds=d):
+                assert widget.winfo_ismapped(), str(widget)
+                assert bounds.winfo_rootx() <= widget.winfo_rootx()
+                assert bounds.winfo_rooty() <= widget.winfo_rooty()
+                assert widget.winfo_rootx()+widget.winfo_width() <= bounds.winfo_rootx()+bounds.winfo_width()
+                assert widget.winfo_rooty()+widget.winfo_height() <= bounds.winfo_rooty()+bounds.winfo_height()
+            d.geometry(size);d.update()
+            submit=button('Tạo yêu cầu & thu tiền')
+            total=next(w for w in ws if isinstance(w,ttk.Label) and 'Tổng phải thu:' in w.cget('text'))
+            assert_visible(submit);assert_visible(button('Hủy'));assert_visible(total)
+            assert_visible(button('Sửa dòng'));assert_visible(button('Bỏ dòng'))
             for item in trees[0].get_children():
                 trees[0].selection_set(item);button('+ Thêm dịch vụ').invoke()
             assert len(trees[1].get_children())==2
-            button('Tạo yêu cầu & thu tiền').invoke()
+            d.update()
+            assert_visible(submit);assert_visible(total)
+            canvas=next(w for w in ws if isinstance(w,tk.Canvas))
+            canvas.yview_moveto(1);d.update()
+            assert_visible(button('Sửa dòng'));assert_visible(button('Bỏ dòng'))
+            trees[1].selection_set(trees[1].get_children()[0])
+            button('Sửa dòng').invoke()
+            assert len(trees[1].get_children())==2
+            trees[1].selection_set(trees[1].get_children()[0])
+            button('Bỏ dòng').invoke()
+            assert len(trees[1].get_children())==1
+            trees[0].selection_set(trees[0].get_children()[0])
+            button('+ Thêm dịch vụ').invoke()
+            assert_visible(submit);assert_visible(total)
+            submit.invoke()
         except BaseException as exc:
             errors.append(exc)
             for w in app.winfo_children():

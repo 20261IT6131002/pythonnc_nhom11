@@ -6,6 +6,7 @@ from uuid import uuid4
 import re
 from hotel.models.common import hotel_today
 from hotel.views.components.service_picker import service_search_key
+from hotel.views.components.scrolling import scroll_panel
 from hotel.views.components.widget_helpers import form_dialog, center_dialog
 from hotel.controllers.utils import vnd
 
@@ -19,13 +20,36 @@ def cart_total(items):
     return sum((Decimal(str(i['expected_price'])) * int(i['quantity']) for i in items), Decimal('0'))
 
 
+def _scrollable_tree(parent, columns, height):
+    frame = ttk.Frame(parent)
+    tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings',
+                        height=height, selectmode='browse')
+    for key, title, width in columns:
+        tree.heading(key, text=title)
+        tree.column(key, width=width, minwidth=min(width, 65))
+    vertical = ttk.Scrollbar(frame, orient='vertical', command=tree.yview)
+    horizontal = ttk.Scrollbar(frame, orient='horizontal', command=tree.xview)
+    tree.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+    tree.grid(row=0, column=0, sticky='nsew')
+    vertical.grid(row=0, column=1, sticky='ns')
+    horizontal.grid(row=1, column=0, sticky='ew')
+    frame.columnconfigure(0, weight=1)
+    frame.rowconfigure(0, weight=1)
+    return frame, tree
+
+
 def request_service_dialog(parent, controller):
     bookings=controller.service_bookings()
     services=controller.service_catalog(public=True)
     if not bookings: raise ValueError('Cần có phòng đang lưu trú và chưa chốt hóa đơn.')
     if not services: raise ValueError('Chưa có dịch vụ đang cung cấp.')
     d=tk.Toplevel(parent);d.title('Đăng ký nhiều dịch vụ tại quầy');d.transient(parent.winfo_toplevel())
-    p=ttk.Frame(d,padding=14);p.pack(fill='both',expand=True)
+    panel=ttk.Frame(d,padding=14);panel.pack(fill='both',expand=True)
+    # Allocate the footer before the scrollable content, so saving remains
+    # available even when Windows font scaling makes the form taller.
+    footer=ttk.Frame(panel);footer.pack(side='bottom',fill='x',pady=(8,0))
+    ttk.Separator(footer).pack(fill='x')
+    p=scroll_panel(panel,bg=ttk.Style(d).lookup('TFrame','background') or '#ffffff')
     ttk.Label(p,text='Đăng ký dịch vụ tại quầy',style='DialogTitle.TLabel').pack(anchor='w',pady=(0,8))
     rooms={f"{b['room']} · {b['code']} · {b['customer']}":b for b in bookings}
     ttk.Label(p,text='1. Chọn phòng đang lưu trú').pack(anchor='w')
@@ -33,10 +57,8 @@ def request_service_dialog(parent, controller):
     if len(rooms)==1:room.current(0)
     ttk.Label(p,text='2. Chọn dịch vụ, nhập số lượng rồi thêm vào danh sách').pack(anchor='w')
     query=tk.StringVar(master=d);entry=ttk.Entry(p,textvariable=query);entry.pack(fill='x',pady=3)
-    catalog=ttk.Treeview(p,columns=('name','category','price'),show='headings',height=4,selectmode='browse')
-    for k,t,w in [('name','Dịch vụ',270),('category','Loại',135),('price','Đơn giá',120)]:
-        catalog.heading(k,text=t);catalog.column(k,width=w,minwidth=65)
-    catalog.pack(fill='both',expand=True)
+    catalog_frame,catalog=_scrollable_tree(p,[('name','Dịch vụ',270),('category','Loại',135),('price','Đơn giá',120)],4)
+    catalog_frame.pack(fill='x')
     byid={str(s['id']):s for s in services};items=[];result=None
     def filter_catalog(*_):
         catalog.delete(*catalog.get_children())
@@ -44,10 +66,9 @@ def request_service_dialog(parent, controller):
             if service_search_key(query.get()) in service_search_key(s['name']+' '+s['category']):
                 catalog.insert('','end',iid=sid,values=(s['name'],s['category'],s['price_label']))
     query.trace_add('write',filter_catalog);filter_catalog()
-    cart=ttk.Treeview(p,columns=('name','qty','appointment','total'),show='headings',height=3,selectmode='browse')
-    for k,t,w in [('name','Đã chọn',220),('qty','SL',45),('appointment','Giờ hẹn (VN)',140),('total','Thành tiền',120)]:
-        cart.heading(k,text=t);cart.column(k,width=w,minwidth=40)
-    total=ttk.Label(p,text='',style='FormTitle.TLabel')
+    cart_frame,cart=_scrollable_tree(p,[('name','Đã chọn',220),('qty','SL',45),('appointment','Giờ hẹn (VN)',140),('total','Thành tiền',120)],3)
+    total=ttk.Label(footer,text='',style='FormTitle.TLabel',justify='left')
+    footer.bind('<Configure>',lambda e:total.configure(wraplength=max(1,e.width)))
     def refresh():
         cart.delete(*cart.get_children())
         for i,r in enumerate(items):cart.insert('','end',iid=str(i),values=(r['name'],r['quantity'],r['scheduled_at'] or '—',vnd(Decimal(r['expected_price'])*int(r['quantity']))))
@@ -72,8 +93,8 @@ def request_service_dialog(parent, controller):
     ttk.Button(p,text='+ Thêm dịch vụ',command=edit_item).pack(anchor='e',pady=3)
     catalog.bind('<Double-Button-1>',lambda e:edit_item() if catalog.identify_row(e.y) else None)
     ttk.Label(p,text='3. Kiểm tra danh sách đã chọn').pack(anchor='w')
-    cart.pack(fill='both',expand=True,pady=3)
-    bar=ttk.Frame(p);bar.pack(fill='x')
+    cart_frame.pack(fill='x',pady=3)
+    bar=ttk.Frame(footer);bar.pack(fill='x',pady=(6,0))
     def selected():return int(cart.selection()[0]) if cart.selection() else None
     def edit():
         i=selected()
@@ -83,7 +104,7 @@ def request_service_dialog(parent, controller):
         if i is not None:items.pop(i);refresh()
     ttk.Button(bar,text='Sửa dòng',command=edit).pack(side='left');ttk.Button(bar,text='Bỏ dòng',command=remove).pack(side='left',padx=5)
     total.pack(anchor='w',pady=6)
-    buttons=ttk.Frame(p);buttons.pack(fill='x')
+    buttons=ttk.Frame(footer);buttons.pack(fill='x')
     def submit():
         nonlocal result
         if not items:messagebox.showwarning('GrandStay','Thêm ít nhất một dịch vụ.',parent=d);return
@@ -93,6 +114,7 @@ def request_service_dialog(parent, controller):
         result={'ids':ids,'total':str(cart_total(items))};d.destroy()
     ttk.Button(buttons,text='Hủy',command=d.destroy).pack(side='right')
     ttk.Button(buttons,text='Tạo yêu cầu & thu tiền',style='Accent.TButton',command=submit).pack(side='right',padx=6)
+    d.minsize(min(600,d.winfo_screenwidth()-32),min(360,d.winfo_screenheight()-90))
     refresh();center_dialog(d,800,650);d.grab_set();d.wait_window();return result
 
 
