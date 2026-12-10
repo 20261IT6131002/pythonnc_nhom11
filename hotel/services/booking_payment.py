@@ -155,7 +155,7 @@ def confirm_vnpay(db, b, row, params, actor=None):
             reference=txn_no,
             status='paid',
             recorded_by=recorder_id,
-            notes=f'VNPay ({bank_label}) trả về sau khi hết hạn giữ chỗ; cần hoàn tiền',
+            notes=f'VNPay ({bank_label}) trả về sau khi hết hạn giữ chỗ; liên hệ lễ tân để xử lý',
         )
         db.add(dep)
         db.flush()
@@ -167,7 +167,7 @@ def confirm_vnpay(db, b, row, params, actor=None):
         row.verified_reference = key
         row.verified_at = utc_now()
         row.deposit_id = dep.id
-        row.review_note = 'Thanh toán VNPay đến muộn sau khi hết hạn giữ chỗ; vui lòng liên hệ lễ tân để hoàn tiền.'
+        row.review_note = 'Thanh toán VNPay đến muộn sau khi hết hạn giữ chỗ; vui lòng liên hệ lễ tân để xử lý.'
         business.log_event(db, actor, 'booking.payment.vnpay_late', f'{b.code}: {txn_no}')
         db.commit()
         return snapshot(b, row)
@@ -217,7 +217,7 @@ def review(db, b, row, actor, approve, received_amount=None, verified_reference=
         key = row.method + ':' + ref
         if db.scalar(select(BookingPaymentRequest.booking_id).where(BookingPaymentRequest.verified_reference == key)) is not None or db.scalar(select(BookingDeposit.id).where(BookingDeposit.method == row.method, BookingDeposit.reference == ref)) is not None:
             raise ValueError('Mã giao dịch đã được ghi nhận.')
-        dep = BookingDeposit(booking_id=b.id, amount=amount, method=row.method, reference=ref, status='paid', recorded_by=actor, notes='Khoản chuyển đến sau khi hết hạn; cần hoàn tiền')
+        dep = BookingDeposit(booking_id=b.id, amount=amount, method=row.method, reference=ref, status='paid', recorded_by=actor, notes='Khoản chuyển đến sau khi hết hạn; xử lý ngoài hệ thống')
         db.add(dep); db.flush()
         b.status = 'cancelled'
         row.status, row.verified_reference, row.verified_by = 'late_received', key, actor

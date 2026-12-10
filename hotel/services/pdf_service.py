@@ -144,16 +144,15 @@ def comprehensive_report_pdf(start, end, report):
         ('Tiền thanh toán hóa đơn', f"{report['payments_total']:,.0f} VND ({report['payments_count']} GD)"),
         ('Tiền đặt cọc nhận vào', f"{report['deposits_total']:,.0f} VND ({report['deposits_count']} GD)"),
         ('TỔNG TIỀN THỰC THU (GROSS)', f"{report['gross_revenue']:,.0f} VND"),
-        ('Tiền đã hoàn lại cho khách', f"-{report['refunds_total']:,.0f} VND ({report['refunds_count']} GD)"),
         ('DOANH THU THUẦN (NET REVENUE)', f"{report['net_revenue']:,.0f} VND"),
         ('Tổng giá trị hóa đơn trong kỳ', f"{report['total_invoice_amount']:,.0f} VND ({report['invoices_count']} HĐ)"),
         ('Công nợ còn phải thu (Due)', f"{report['total_due']:,.0f} VND"),
     ]
     for method_key, m in report.get('methods', {}).items():
-        rows.append((f"Phương thức: {m['name']}", f"Thu: {m['payment'] + m['deposit']:,.0f} | Hoàn: {m['refund']:,.0f} | Thuần: {m['net']:,.0f} VND"))
+        rows.append((f"Phương thức: {m['name']}", f"Thu: {m['payment'] + m['deposit']:,.0f} | Thuần: {m['net']:,.0f} VND"))
 
     footers = [
-        f"Doanh thu thuần thực tế sau hoàn tiền: {report['net_revenue']:,.0f} VND",
+        f"Tổng thực thu trong kỳ: {report['net_revenue']:,.0f} VND",
         "Báo cáo tài chính nội bộ GrandStay Hotel & Resort.",
         "Người xuất báo cáo: Quản trị viên (Admin) hệ thống."
     ]

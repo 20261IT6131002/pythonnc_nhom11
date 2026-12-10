@@ -1,4 +1,5 @@
 """Stable imports for services and existing integrations."""
+from hotel.models.room_presentation import RoomPresentation
 from hotel.models.common import utc_now
 from hotel.models.users import User
 from hotel.models.rooms import RoomType, Room, Amenity, RoomImage, RoomRate

@@ -49,18 +49,8 @@ class RoomsScreenMixin:
             self._done()
 
     def _edit_room(self, edit):
-        row = self._chosen() if edit else {}
-        choices = self._type_options()
-        default = next((v for v in choices if v.startswith(str(row.get('type_id')) + ' - ')),
-                       choices[0] if choices else '')
-        fields = [] if edit else [('number', 'Số phòng', '')]
-        fields += [('type_id', 'Loại phòng', default, choices),
-                   ('floor', 'Tầng', row.get('floor', 1))]
-        values = form_dialog(self, 'Sửa phòng' if edit else 'Thêm phòng', fields)
-        if values is not None:
-            values['type_id'] = choice_id(values['type_id'])
-            self.c.save_room(values, row.get('id'))
-            self._done()
+        from hotel.views.admin.modern_workspace import room_editor
+        return room_editor(self, edit)
 
     def _manage_room_images(self):
         selected = self._chosen()
@@ -96,6 +86,7 @@ class RoomsScreenMixin:
         status = tk.Label(panel, text='', bg=WHITE, fg=SUCCESS, anchor='w')
         status.pack(fill='x', pady=(10, 4))
         records = {}
+        pending = {}
 
         def show_image(_event=None):
             selected = tree.selection()
@@ -114,7 +105,7 @@ class RoomsScreenMixin:
                     photo = ImageTk.PhotoImage(source.copy())
                 preview.configure(image=photo, text='')
                 preview.image = photo
-                status.configure(text=row['image_url'], fg=MUTED)
+                status.configure(text='Ảnh chưa lưu · Bấm Lưu ảnh.' if int(selected[0]) < 0 else row['image_url'], fg=MUTED)
             except (OSError, ValueError):
                 preview.configure(image='', text='Không mở được ảnh:\n' + row['image_url'])
                 preview.image = None
@@ -126,6 +117,10 @@ class RoomsScreenMixin:
                 records[item['id']] = item
                 tree.insert('', 'end', iid=str(item['id']),
                             values=(item['caption'] or 'Ảnh phòng', item['image_url']))
+            for key, source in pending.items():
+                records[key] = {'image_url': str(source)}
+                tree.insert('', 'end', iid=str(key), values=(source.stem + ' (chưa lưu)', str(source)))
+            save_button.configure(state='normal' if pending else 'disabled')
             if tree.get_children():
                 tree.selection_set(tree.get_children()[0])
                 show_image()
@@ -144,16 +139,34 @@ class RoomsScreenMixin:
             try:
                 with Image.open(source) as image:
                     image.verify()
+                if source in pending.values():
+                    return
+                key = min(pending, default=0) - 1
+                pending[key] = source
+                reload_images()
+                tree.selection_set(str(key))
+                tree.see(str(key))
+                show_image()
+            except Exception as exc:
+                status.configure(text=str(exc), fg=DANGER)
+
+        def save_images():
+            try:
                 folder = self._project_root / 'output' / 'room_images'
                 folder.mkdir(parents=True, exist_ok=True)
-                filename = f'{uuid4().hex}{source.suffix.lower()}'
-                destination = folder / filename
-                shutil.copy2(source, destination)
-                relative_path = destination.relative_to(self._project_root).as_posix()
-                self.c.save_room_image(room_type['id'], relative_path, source.stem[:250])
-                status.configure(text=f'Đã thêm ảnh: {relative_path}', fg=SUCCESS)
+                for key, source in list(pending.items()):
+                    destination = folder / f'{uuid4().hex}{source.suffix.lower()}'
+                    try:
+                        shutil.copy2(source, destination)
+                        self.c.save_room_image(room_type['id'], destination.relative_to(self._project_root).as_posix(), source.stem[:250])
+                    except Exception:
+                        destination.unlink(missing_ok=True)
+                        raise
+                    del pending[key]
                 reload_images()
+                messagebox.showinfo('Ảnh phòng', 'Đã lưu ảnh vào album.', parent=window)
             except Exception as exc:
+                reload_images()
                 status.configure(text=str(exc), fg=DANGER)
 
         def delete_image():
@@ -162,6 +175,10 @@ class RoomsScreenMixin:
                 status.configure(text='Chọn một ảnh trong danh sách trước.', fg=DANGER)
                 return
             image_id = int(selected[0])
+            if image_id in pending:
+                del pending[image_id]
+                reload_images()
+                return
             if not messagebox.askyesno('Xóa ảnh khỏi loại phòng',
                     'Ảnh sẽ được gỡ khỏi danh sách phòng. File gốc vẫn được giữ trên máy.',
                     parent=window):
@@ -175,6 +192,8 @@ class RoomsScreenMixin:
         actions.pack(before=body, fill='x', pady=(0, 10))
         ttk.Button(actions, text='Thêm ảnh từ máy', command=add_image,
                    style='Accent.TButton').pack(side='left', padx=(0, 8))
+        save_button = ttk.Button(actions, text='Lưu ảnh', command=save_images, style='Accent.TButton')
+        save_button.pack(side='left', padx=(0, 8))
         ttk.Button(actions, text='Gỡ ảnh đã chọn', command=delete_image, style='Danger.TButton').pack(side='left')
         ttk.Button(actions, text='Đóng', command=window.destroy).pack(side='right')
         reload_images()

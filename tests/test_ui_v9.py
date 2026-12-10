@@ -32,7 +32,11 @@ def test_room_board_detail_and_report(hotel,monkeypatch):
         root.geometry('1080x690');v=StaffView(root,c,App());v.pack(fill='both',expand=True);root.update()
         v._room_map_page();root.update()
         assert any(isinstance(w,tk.Label) and str(w.cget('text')).startswith('Tầng ') for w in widgets(v))
-        button=next(w for w in widgets(v) if isinstance(w,ttk.Button) and w.cget('text')=='Chi tiết đơn')
+        from customtkinter import CTkButton
+        number=c.frontdesk_overview()['arrivals'][0]['room']
+        next(w for w in widgets(v) if isinstance(w,tk.Button) and w.cget('text').startswith(number+'    ')).invoke()
+        root.update()
+        button=next(w for w in widgets(v) if isinstance(w,CTkButton) and w.cget('text')=='Xem chi tiết')
         button.invoke();root.update();assert any(isinstance(w,tk.Toplevel) for w in widgets(root))
         for w in widgets(root):
             if isinstance(w,tk.Toplevel):w.destroy()

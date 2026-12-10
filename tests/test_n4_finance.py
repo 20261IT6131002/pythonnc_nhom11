@@ -200,59 +200,39 @@ def test_deposit_deducted_from_invoice_and_checkout(hotel, tmp_path):
 
 
 # =====================================================================
-# 3. KIỂM THỬ HOÀN TIỀN (REFUND) THEO CHÍNH SÁCH
+# 3. KIỂM THỬ CHÍNH SÁCH KHÔNG HOÀN TIỀN KHI HỦY / KHÔNG ĐẾN
 # =====================================================================
 
 def test_refund_policy_and_execution(hotel, tmp_path):
     c, factory = hotel
     c.login('reception', 'StaffPass123')
 
-    # Đơn 1: Hủy trước 5 ngày (>= 3 ngày) -> Gợi ý hoàn 100%
+    # Đơn 1: Hủy trước 5 ngày -> Không hoàn tiền / không hoàn cọc
     code1 = c.book(make_booking_data(offset=5, nights=2))
     b1_id = next(r['id'] for r in c.table('bookings') if r['code'] == code1)
     c.record_deposit(b1_id, 600000, 'bank_transfer', reference='MB-111')
 
     suggest1 = c.suggest_refund(b1_id)
-    assert suggest1['refundable_limit'] == Decimal('600000')
-    assert suggest1['suggested_amount'] == Decimal('600000')  # 100%
-    assert '≥ 3 ngày' in suggest1['policy']
+    assert suggest1['refundable_limit'] == Decimal('0')
+    assert suggest1['suggested_amount'] == Decimal('0')
+    assert 'không áp dụng hoàn' in suggest1['policy'].lower()
 
-    # Đơn 2: Hủy trước 1 ngày -> Gợi ý hoàn 50%
-    code2 = c.book(make_booking_data(offset=1, nights=2, phone='0987654321', email='khach2@example.com'))
+    c.set_booking_status(b1_id, 'cancelled')
+    assert c.suggest_refund(b1_id)['suggested_amount'] == Decimal('0')
+
+    # Đơn 2: Không đến (no_show) -> Không hoàn tiền
+    code2 = c.book(make_booking_data(offset=0, nights=2, phone='0987654321', email='khach2@example.com'))
     b2_id = next(r['id'] for r in c.table('bookings') if r['code'] == code2)
     c.record_deposit(b2_id, 400000, 'cash')
+    c.set_booking_status(b2_id, 'no_show')
 
     suggest2 = c.suggest_refund(b2_id)
-    assert suggest2['refundable_limit'] == Decimal('400000')
-    assert suggest2['suggested_amount'] == Decimal('200000')  # 50%
-    assert '1-2 ngày' in suggest2['policy']
+    assert suggest2['refundable_limit'] == Decimal('0')
+    assert suggest2['suggested_amount'] == Decimal('0')
 
-    # Thực hiện hoàn tiền cho đơn 1: Hoàn 600.000 VND
-    ref_id = c.record_refund(b1_id, 600000, 'bank_transfer', reason='Khách hủy do bận công tác')
-    assert ref_id > 0
-
-    # Thử hoàn tiền vượt quá số tiền còn có thể hoàn -> Bị chặn
-    with pytest.raises(ValueError, match='vượt quá số tiền có thể hoàn'):
-        c.record_refund(b1_id, 100000, 'cash')
-
-    # Kiểm tra bảng refunds
-    refunds = c.table('refunds')
-    assert len(refunds) >= 1
-    ref_row = next(r for r in refunds if r['code'] == code1)
-    assert ref_row['amount'] == vnd(600000)
-    assert ref_row['method'] == 'bank_transfer'
-    assert 'bận công tác' in ref_row['reason']
-
-    # Xuất phiếu chi hoàn tiền PDF
-    ref_pdf = tmp_path / 'phieu_chi_hoan_tien.pdf'
-    c.export_refund_receipt(ref_id, ref_pdf)
-    assert ref_pdf.is_file()
-    assert ref_pdf.stat().st_size > 1000
-
-    from hotel.services.notifications import deliver_one
-    while deliver_one(factory): pass
-    # Kiểm tra email thông báo hoàn tiền đã được gửi tới khách
-    assert any('hoàn tiền' in m[1].lower() and m[0] == 'nam.tran@example.com' for m in c.test_outbox)
+    # Mọi thao tác ghi nhận hoàn tiền trong ứng dụng đều bị từ chối
+    with pytest.raises(ValueError, match='không áp dụng chức năng hoàn tiền'):
+        c.record_refund(b1_id, 600000, 'bank_transfer', reason='Khách hủy do bận công tác')
 
 
 # =====================================================================
@@ -308,9 +288,6 @@ def test_comprehensive_financial_reporting(hotel, tmp_path):
     inv2_id = c.make_invoice(b2_id)
     c.pay(inv2_id, 400000, 'bank_transfer', reference='BANK-400')
 
-    # Giao dịch 3: Hoàn tiền 150k qua chuyển khoản
-    c.record_refund(b1_id, 150000, 'bank_transfer', reason='Hoàn 1 phần cọc')
-
     # Lễ tân xem báo cáo -> Bị từ chối vì chỉ Admin được xem báo cáo doanh thu
     with pytest.raises(PermissionError):
         c.comprehensive_financial_report(today_str, today_str)
@@ -324,13 +301,10 @@ def test_comprehensive_financial_reporting(hotel, tmp_path):
     assert rep['deposits_total'] == vnd(500000)
     assert rep['payments_count'] >= 1
     assert rep['payments_total'] == vnd(400000)
-    assert rep['refunds_count'] >= 1
-    assert rep['refunds_total'] == vnd(150000)
 
-    # Tổng thực thu Gross = 500k + 400k = 900k
+    # Tổng thực thu Gross = Net = 500k + 400k = 900k
     assert rep['gross_revenue'] == vnd(900000)
-    # Doanh thu thuần Net = Gross (900k) - Refund (150k) = 750k
-    assert rep['net_revenue'] == vnd(750000)
+    assert rep['net_revenue'] == vnd(900000)
 
     # Kiểm tra phân bổ phương thức
     cash_method = next(m for m in rep['methods'] if m['name'] == 'Tiền mặt')
@@ -338,16 +312,27 @@ def test_comprehensive_financial_reporting(hotel, tmp_path):
 
     bank_method = next(m for m in rep['methods'] if m['name'] == 'Chuyển khoản')
     assert bank_method['payment'] == vnd(400000)
-    assert bank_method['refund'] == vnd(150000)
+    assert bank_method['net'] == vnd(400000)
 
-    # Kiểm tra danh sách giao dịch chi tiết
-    assert len(rep['transactions']) >= 3
+    # Kiểm tra danh sách giao dịch chi tiết không còn loại Hoàn tiền
+    assert len(rep['transactions']) >= 2
+    assert all(t['type'] != 'Hoàn tiền' for t in rep['transactions'])
 
-    # Xuất PDF Báo cáo tài chính toàn diện
+    # Xuất PDF & Excel Báo cáo tài chính toàn diện không chứa mục Hoàn tiền
     report_pdf = tmp_path / 'bao_cao_tai_chinh_toan_dien.pdf'
     c.export_comprehensive_financial_report(today_str, today_str, report_pdf)
     assert report_pdf.is_file()
     assert report_pdf.stat().st_size > 1500
+
+    from openpyxl import load_workbook
+    report_xlsx = tmp_path / 'bao_cao_khong_hoan_tien.xlsx'
+    c.export_financial_excel(today_str, today_str, report_xlsx)
+    wb = load_workbook(report_xlsx, data_only=True)
+    summary_labels = [row[0] for row in wb['Tổng quan'].iter_rows(values_only=True)]
+    assert 'Hoàn tiền' not in summary_labels
+    method_headers = [cell for cell in next(wb['Phương thức'].iter_rows(min_row=1, max_row=1, values_only=True))]
+    assert 'Hoàn tiền' not in method_headers
+    wb.close()
 
 
 # =====================================================================
@@ -419,18 +404,12 @@ def test_n3_n4_spending_and_service_ledger_consistency(hotel):
         customer_id = db.get(Booking, b_id).customer_id
     assert c.customer_details(customer_id)['paid_total'] == vnd(500000)
 
-    c.record_refund(b_id, 200000, 'cash', reason='Hoàn bớt cọc', send_email=False)
-    assert c.customer_details(customer_id)['paid_total'] == vnd(300000)
-    ledger_after_refund = c.booking_service_details(b_id)
-    assert ledger_after_refund['paid'].startswith('300,000')
-    assert ledger_after_refund['due'].startswith('1,000,000')
-
     inv_id = c.make_invoice(b_id)
     c.pay(inv_id, 400000, 'bank_transfer', reference='PAY-400')
-    assert c.customer_details(customer_id)['paid_total'] == vnd(700000)
+    assert c.customer_details(customer_id)['paid_total'] == vnd(900000)
     ledger_billed = c.booking_service_details(b_id)
-    assert ledger_billed['paid'].startswith('700,000')
-    assert ledger_billed['due'].startswith('600,000')
+    assert ledger_billed['paid'].startswith('900,000')
+    assert ledger_billed['due'].startswith('400,000')
 
 
 def test_suggested_deposit_own_invoices_snapshot_and_multiroom_details(hotel):
@@ -479,10 +458,6 @@ def test_suggested_deposit_own_invoices_snapshot_and_multiroom_details(hotel):
     # Tự động resolve email khi gửi hóa đơn từ controller
     sent_to = c.send_invoice_email(inv_id, '')
     assert sent_to == 'cust1@example.com'
-
-    # Hoàn cọc gắn đúng deposit_id
-    c.record_refund(b_id, 600000, 'cash', reason='Hoàn toàn bộ cọc', send_email=False, deposit_id=dep_id)
-    assert next(d for d in c.table('deposits') if d['id'] == dep_id)['status'] == 'Đã hoàn cọc'
 
     # Khách hàng xem hóa đơn của chính mình, khách khác chỉ thấy rỗng
     c.login('cust1', 'CustPass123')

@@ -1,4 +1,6 @@
 from __future__ import annotations
+from hotel.controllers.room_presentation import type_cover, enrich_room
+from hotel.controllers.room_presentation import enrich_room
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -34,12 +36,10 @@ class CatalogControllerMixin:
             raise ValueError('Danh mục không hỗ trợ.')
 
     def public_types(self):
-        """Bảng giá công khai để hiển thị thẻ loại phòng tại trang chủ."""
         with self._session() as db:
             return [{'id': x.id, 'name': x.name, 'capacity': x.capacity,
                      'price': vnd(x.nightly_price), 'description': x.description,
-                     'image_path': db.scalar(select(RoomImage.image_url).where(
-                         RoomImage.room_type_id == x.id).order_by(RoomImage.sort_order, RoomImage.id).limit(1))}
+                     'image_path': type_cover(db, x.id)}
                     for x in HotelRepository(db).types()]
 
     def public_services(self):
@@ -63,7 +63,7 @@ class CatalogControllerMixin:
                             RoomImage.sort_order, RoomImage.id).limit(1))
                     rows.append({'id': x.id, 'number': x.number, 'type': x.room_type.name,
                                  'type_id': x.room_type_id, 'floor': x.floor, 'active': x.active,
-                                 'image_path': image, 'price': str(x.room_type.nightly_price)})
+                                 'image_path': enrich_room(db, x.id, {'image_path': image})['image_path'], 'price': str(x.room_type.nightly_price)})
                 return rows
             if kind == 'customers':
                 return [{'id': x.id, 'name': x.full_name, 'phone': x.phone,

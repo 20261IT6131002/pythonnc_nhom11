@@ -10,7 +10,7 @@ from hotel.services.phone import phones_match
 CODE=re.compile(r'\bBK-[A-Z0-9]{5,20}\b',re.I)
 PHONE=re.compile(r'(?<!\d)(?:\+84|0)\d{9,10}(?!\d)')
 STATUS={'pending':'Chờ xác nhận','confirmed':'Đã xác nhận','checked_in':'Đang lưu trú','checked_out':'Đã trả phòng','cancelled':'Đã hủy','expired':'Hết hạn','no_show':'Không đến'}
-PAYMENT={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác nhận thanh toán trước','rejected':'Chưa xác minh được khoản thanh toán','expired':'Hết hạn','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn, cần xử lý','late_refunded':'Đã hoàn khoản tiền đến muộn'}
+PAYMENT={'awaiting':'Chờ thanh toán','submitted':'Chờ đối soát','verified':'Đã xác nhận thanh toán trước','rejected':'Chưa xác minh được khoản thanh toán','expired':'Hết hạn','cancelled':'Đã hủy','late_received':'Đã nhận tiền đến muộn · liên hệ lễ tân xử lý','late_refunded':'Đã xử lý khoản tiền đến muộn'}
 
 def lookup_plan(role,message,context):
     q=plain(message).strip(' ?!.');m=CODE.search(message)
@@ -41,14 +41,11 @@ def _summary(db,b):
         ps=booking_payment.state(b,request); text+='\nThanh toán trước: '+PAYMENT.get(ps,'Cần kiểm tra')+'.'
     if b.invoice:
         due=business.invoice_due(b.invoice);text+=f'\nTổng hóa đơn: {money(b.invoice.total_amount)}. '+(f'Còn phải thanh toán {money(due)}.' if due else 'Đã thanh toán đủ hóa đơn.')
-        excess=max(0,finance.booking_net_paid(b)-b.invoice.total_amount)
-        if excess:text+=f' Có {money(excess)} trả thừa cần xử lý.'
     elif status not in ('cancelled','no_show','expired'):
         r=business.room_balance(db,b);text+=f'\nTiền phòng và phụ phí đã ghi nhận: {money(r["total"])}; đã thu {money(r["paid"])}.'
         if r['due']:text+=f' Còn phải thu {money(r["due"])} cho phần này.'
-        if r['excess']:text+=f' Tiền thừa {money(r["excess"])} cần đối chiếu.'
         text+=' Chưa chốt hóa đơn cuối kỳ.'
-    else:text+=f'\nSố tiền thực nhận sau hoàn tiền: {money(finance.booking_net_paid(b))}. Liên hệ lễ tân nếu cần kiểm tra hoàn tiền.'
+    else:text+=f'\nSố tiền đã thanh toán: {money(finance.booking_net_paid(b))}. Liên hệ lễ tân nếu cần hỗ trợ thêm.'
     return text
 
 def run_query(db,role,user_id,action,args):

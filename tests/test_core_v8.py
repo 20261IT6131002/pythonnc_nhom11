@@ -38,7 +38,7 @@ def test_paid_reschedule_keeps_original_receipt(hotel):
     with f() as db: assert business.invoice_due(db.get(Invoice,inv))==600000
 
 
-def test_late_receipt_and_refund_without_revival(hotel):
+def test_late_receipt_without_revival(hotel):
     c,f,staff,code=setup(hotel,False);bid=c.booking_payment_status(code)['booking_id']
     with f() as db:
         b=db.get(Booking,bid);b.created_at=utc_now()-timedelta(minutes=16);db.commit()
@@ -46,10 +46,9 @@ def test_late_receipt_and_refund_without_revival(hotel):
     assert item['state']=='late_received'
     with f() as db:
         b=db.get(Booking,bid);assert b.status=='cancelled';assert finance.booking_net_paid(b)==600000
-    assert staff.suggest_refund(bid)['suggested_amount']==600000
-    staff.record_refund(bid,600000,'bank_transfer','Đã chuyển hoàn',send_email=False)
-    assert c.booking_payment_status(code)['state']=='late_refunded'
-    with f() as db: assert finance.booking_net_paid(db.get(Booking,bid))==0
+    assert staff.suggest_refund(bid)['suggested_amount']==0
+    with pytest.raises(ValueError):
+        staff.record_refund(bid,600000,'bank_transfer','Đã chuyển hoàn',send_email=False)
 
 
 def test_transfer_adjusts_remaining_nights(hotel):
@@ -86,8 +85,28 @@ def test_cancellation_policy_snapshot(hotel):
     bid=next(x['id'] for x in c.table('bookings') if x['code']==code)
     c.record_deposit(bid,300000,'cash',send_email=False);c.set_booking_status(bid,'cancelled')
     with f() as db:
-        snap=db.get(BookingCancellation,bid);assert snap.refundable==300000
+        snap=db.get(BookingCancellation,bid);assert snap.refundable==0
         db.add(SystemSetting(key='cancel_full_days',value='30'));db.commit()
-    assert c.suggest_refund(bid)['suggested_amount']==300000
-    c.record_refund(bid,100000,'cash','Đã hoàn một phần',send_email=False)
-    assert c.suggest_refund(bid)['suggested_amount']==200000
+    assert c.suggest_refund(bid)['suggested_amount']==0
+    assert c.suggest_refund(bid)['refundable_limit']==0
+    with pytest.raises(ValueError):
+        c.record_refund(bid,100000,'cash','Không hoàn tiền',send_email=False)
+
+
+def test_early_checkout_no_refund_and_no_shorten(hotel):
+    c,f=hotel;c.login('staff','StrongTest123');start=hotel_today();end=start+timedelta(days=3)
+    code=c.book(dict(room_id=1,guests=1,name='Early Guest',phone='0912345671',checkin=str(start),checkout=str(end)))
+    bid=next(x['id'] for x in c.table('bookings') if x['code']==code)
+    c.record_deposit(bid,1800000,'bank_transfer',send_email=False)
+    c.set_booking_status(bid,'checked_in')
+    with pytest.raises(ValueError, match='rút ngắn'):
+        c.reschedule_preview(bid,str(start),str(start+timedelta(days=1)))
+    with pytest.raises(ValueError, match='rút ngắn'):
+        c.reschedule(bid,str(start),str(start+timedelta(days=1)))
+    inv_id=c.make_invoice(bid)
+    with f() as db:
+        assert db.get(Invoice,inv_id).total_amount==1800000
+    c.set_booking_status(bid,'checked_out',enforce_schedule=True,allow_early=True)
+    with f() as db:
+        assert db.get(Booking,bid).status=='checked_out'
+    assert any(r['id']==1 for r in c.available(str(start+timedelta(days=1)),str(start+timedelta(days=2)),1))

@@ -47,6 +47,13 @@ def test_frontdesk_ui(hotel):
         v._desk_filter='arrivals';v._on_nav('bookings');root.update();assert len(v.rows)==1 and v.rows[0]['code']=='BK-ARRIVAL'
         v.tree.selection_set(str(v.rows[0]['id']));root.update()
         def widgets(w):return [w]+[item for ch in w.winfo_children() for item in widgets(ch)]
-        assert any(isinstance(w,tk.ttk.Button) and w.cget('text')=='Nhận phòng' for w in widgets(v))
+        from customtkinter import CTkButton
+        x,y,width,height=v.tree.bbox(v.tree.selection()[0], '#1')
+        v.tree.event_generate('<ButtonRelease-1>', x=x+width//2, y=y+height//2)
+        root.update()
+        confirm=next(w for w in widgets(v) if isinstance(w,CTkButton) and w.cget('text')=='Xác nhận nhận phòng')
+        assert confirm.cget('state')=='disabled'
+        next(w for w in widgets(v) if isinstance(w,tk.ttk.Checkbutton) and 'giấy tờ' in w.cget('text')).invoke()
+        assert confirm.cget('state')=='normal'
         v._on_nav('chat');root.update();panel=next(w for w in widgets(v) if isinstance(w,ChatPanel));r=c.chat_send('công việc hôm nay');panel._append('bot',r['reply'],r['chart']);root.update();assert panel.output.window_names()
     finally:root.destroy()

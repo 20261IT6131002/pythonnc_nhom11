@@ -69,17 +69,17 @@ def execute_report(db, action, args):
         return f'Trong số {total} đơn được tạo trong kỳ {period}, hiện có {cancelled} đơn đã hủy ({cancelled/total*100:.1f}%). Không tính đơn hết hạn hoặc khách không đến là đơn hủy.',chart('Tỷ lệ đơn đã hủy',['Đã hủy','Trạng thái khác'],[cancelled,total-cancelled],'đơn','donut',period)
     if action=='revenue':
         r=finance.comprehensive_financial_report(db,start,end)
-        p,d,refund,net=(r[k] for k in ('payments_total','deposits_total','refunds_total','net_revenue'))
+        p,d,net=(r[k] for k in ('payments_total','deposits_total','net_revenue'))
         reply=(f'Từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}:\nThực thu thuần là {money(net)}.\n'
-               f'• Thu thanh toán: {money(p)}\n• Thu đặt cọc: {money(d)}\n• Hoàn tiền: {money(refund)}\n'
-               'Đây là số tiền thực nhận sau khi trừ hoàn tiền, không phải doanh thu kế toán.')
+               f'• Thu thanh toán: {money(p)}\n• Thu đặt cọc: {money(d)}\n'
+               'Đây là tổng tiền thanh toán và đặt cọc thực nhận trong kỳ.')
         if args.get('metric')=='invoice':
             reply=f'Tổng giá trị hóa đơn lập trong kỳ {period} là {money(r["total_invoice_amount"])}; đây không phải số tiền đã thu.'
             return reply,chart('Giá trị hóa đơn',['Giá trị hóa đơn','Còn phải thu trên hóa đơn'],[r['total_invoice_amount'],r['total_due']],'đ',subtitle=period)
         if args.get('metric')=='due': return f'Các hóa đơn lập trong kỳ {period} hiện còn phải thu {money(r["total_due"])}.',None
-        if args.get('metric')=='refund': return f'Tiền đã hoàn cho khách trong kỳ {period} là {money(refund)}.',None
+        if args.get('metric')=='refund': return 'Hệ thống hiện không áp dụng chính sách hoàn tiền.',None
         if args.get('metric')=='deposit': return f'Tiền đặt cọc đã thu trong kỳ {period} là {money(d)}.',None
-        return reply,chart('Dòng tiền trong kỳ',['Thanh toán','Đặt cọc','Hoàn tiền','Thực thu thuần'],[p,d,-refund,net],'đ',subtitle=period)
+        return reply,chart('Dòng tiền trong kỳ',['Thanh toán','Đặt cọc','Tổng thực thu'],[p,d,net],'đ',subtitle=period)
     if action=='revenue_compare':
         if args.get('compare')=='month':
             prev_end=start.replace(day=1)-timedelta(days=1); prev_start=prev_end.replace(day=1)
