@@ -14,6 +14,7 @@ from hotel.models.rooms import Amenity, RoomImage, RoomRate
 
 
 class RoomsControllerMixin:
+    from hotel.controllers.inventory_actions import archive_inventory_room, delete_inventory_type, save_inventory_type
     room_presentation = room_presentation
     save_room_presentation = save_room_presentation
 

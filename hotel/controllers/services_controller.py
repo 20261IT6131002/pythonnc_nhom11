@@ -90,6 +90,34 @@ class ServicesControllerMixin:
             return service_orders.request_service(db, booking_id, service_id, quantity, user.id,
                 room_number=room_number, scheduled_at=scheduled_at, notes=notes, request_token=request_token, expected_price=expected_price)
 
+    def request_services_online(self, booking_id, room_number, items):
+        """Submit a customer cart atomically; never use the staff-only counter path."""
+        if not isinstance(items, list) or not 1 <= len(items) <= 50:
+            raise ValueError('Chọn từ 1 đến 50 dòng dịch vụ.')
+        tokens = [str(i['request_token']) for i in items]
+        if any(not t or len(t) > 64 for t in tokens) or len(set(tokens)) != len(tokens):
+            raise ValueError('Mã yêu cầu không hợp lệ.')
+        if not str(room_number or '').strip():
+            raise ValueError('Hãy chọn phòng sử dụng dịch vụ.')
+        with self._session(read_committed=True) as db:
+            user = self._require_user(db)
+            if user.role != 'customer':
+                raise PermissionError('Chỉ khách hàng được gửi giỏ dịch vụ online.')
+            try:
+                service_orders.locked_booking(db, booking_id)
+                ids = [None] * len(items)
+                for index, item in sorted(enumerate(items), key=lambda pair: int(pair[1]['service_id'])):
+                    ids[index] = service_orders.request_service(
+                        db, booking_id, item['service_id'], item['quantity'], user.id,
+                        room_number=room_number, scheduled_at=item.get('scheduled_at', ''),
+                        notes=item.get('notes', ''), request_token=tokens[index],
+                        expected_price=item['expected_price'], _commit=False)
+                db.commit()
+                return ids
+            except Exception:
+                db.rollback()
+                raise
+
     def request_services_at_counter(self, booking_id, room_number, items):
         """Create the entire cart or none; prices and capacity checked by existing rules."""
         if not items or len(items)>50 or len({i['request_token'] for i in items})!=len(items):

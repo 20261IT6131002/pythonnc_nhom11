@@ -131,6 +131,8 @@ class CustomerServicesMixin:
         return layout(self)
 
     def show_services(self):
+        from hotel.views.customer.service_cart_ui import catalog
+        return catalog(self)
         p=self._service_screen('catalog');title(p,'Dịch vụ khách sạn','Khám phá các dịch vụ đang hoạt động tại GrandStay.')
         if self.c.user and self.c.user.get('role')=='customer':action(p,'Dịch vụ của tôi',lambda:self.show_account('services')).pack(anchor='e')
         records=call(self,lambda:self.c.service_catalog(public=True))
@@ -159,13 +161,15 @@ class CustomerServicesMixin:
         qty=tk.IntVar(value=1);row=frame(right);row.pack(fill='x');text(row,'Số lượng',10,INK,WHITE).pack(side='left');tk.Spinbox(row,from_=1,to=1000,textvariable=qty,width=5,state='readonly',font=(FONT,11)).pack(side='right')
         total=tk.StringVar(value=amount(s,1));tk.Label(right,textvariable=total,font=(FONT,17,'bold'),fg=DEEP,bg=BACKGROUND,pady=10).pack(fill='x',pady=8);text(right,'Tổng chi phí dự kiến',10,MUTED,WHITE).pack(anchor='w')
         qty.trace_add('write',lambda *_:total.set(amount(s,qty.get())))
-        note(right,'Lễ tân xác nhận khả dụng, sau đó bạn thanh toán đủ 100% qua VNPay trước khi sử dụng.');action(right,'Đăng ký dịch vụ',lambda:self.show_service_registration(service_id,qty.get()),False).pack(fill='x',pady=10)
+        note(right,'Lễ tân xác nhận khả dụng, sau đó bạn thanh toán đủ 100% qua VNPay trước khi sử dụng.');action(right,'+ Thêm vào giỏ',lambda:self.show_service_registration(service_id,qty.get()),False).pack(fill='x',pady=10)
         heading(p,'Dịch vụ liên quan',19).pack(anchor='w',pady=(12,4));related=frame(p,BACKGROUND);related.pack(fill='x')
         for i in range(3):related.columnconfigure(i,weight=1,uniform='related')
         for i,r in enumerate([r for r in records if r['id']!=service_id][:3]):service_card(self,related,r,i)
         finish(self)
 
     def show_service_registration(self, service_id, quantity=1):
+        from hotel.views.customer.service_cart_ui import add_item
+        return add_item(self, service_id, quantity)
         user=self.c.user or {}
         if user.get('role')!='customer':self.app.show_login();return
         records=call(self,lambda:self.c.service_catalog(public=True));history=call(self,self.c.customer_history)

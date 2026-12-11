@@ -137,6 +137,8 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
             self._account_button.pack(side='right', padx=(8,24))
             self._notice_button = solid_button(header, 'Thông báo', notices, light=True)
             self._notice_button.pack(side='right', padx=4)
+            from hotel.views.customer.service_cart_ui import notice_icon
+            notice_icon(self._notice_button)
             self._refresh_notice_badge()
         else:
             solid_button(header, 'Đăng ký', self._open_registration).pack(side='right', padx=(6,24))
@@ -305,6 +307,8 @@ class GuestView(CustomerHomeMixin, CustomerRoomsMixin, CustomerLookupMixin, Cust
     def _go_back(self):
         if self._current_page == 'services':
             sub = getattr(self, '_service_subpage', '')
+            if sub in ('cart', 'cart_success'):
+                return self.show_services()
             if sub == 'draft':
                 return self.show_service_registration(self._service_id, self._service_qty)
             if sub == 'registration':

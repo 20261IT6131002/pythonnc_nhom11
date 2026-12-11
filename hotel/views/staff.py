@@ -217,8 +217,8 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
                     from hotel.views.receptionist.task_workspace import dashboard
                     dashboard(self)
             elif tab == 'bookings' and self.admin and not getattr(self, '_admin_booking_advanced', False):
-                from hotel.views.admin.admin_workspace import admin_bookings
-                admin_bookings(self)
+                from hotel.views.components.admin_bookings_ui import render_admin_bookings
+                return render_admin_bookings(self)
             elif tab == 'bookings' and not self.admin and not getattr(self,'_desk_advanced',False):
                 from hotel.views.receptionist.task_workspace import bookings
                 bookings(self)
@@ -280,6 +280,12 @@ class StaffView(StaffDashboardMixin, AdminReportsMixin, AdminSettingsMixin, Room
 
 
     def _table_tab(self, tab):
+        if self.admin and tab in ('rooms', 'types'):
+            from hotel.views.components.room_admin_ui import render_inventory
+            return render_inventory(self, tab)
+        if tab == 'staying':
+            from hotel.views.components.staying_ui import render_staying
+            return render_staying(self)
         loaders = {'customers': lambda: self.c.search_customers(getattr(self, 'customer_query', '')),
                    'staying': self.c.staying_customers,
                    'service_orders': lambda: self.c.service_orders(**getattr(self, 'service_order_filters', {}))}

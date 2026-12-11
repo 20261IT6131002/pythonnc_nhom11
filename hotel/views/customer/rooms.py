@@ -62,6 +62,9 @@ class CustomerRoomsMixin:
         self._render_room_list(getattr(self, '_room_mode', 'search'), restore=True)
 
     def _render_room_list(self, mode, restore=False):
+        if mode == 'catalog':
+            from hotel.views.customer.catalog_ui import render_catalog
+            return render_catalog(self, restore=restore)
         self._room_detail_open = False
         self._room_mode = mode
         old_snapshot = getattr(self, '_search_snapshot', None)
@@ -286,7 +289,14 @@ class CustomerRoomsMixin:
             if not valid_dates():return
             if room['id'] in self._selected_rooms:self._selected_rooms.pop(room['id'])
             else:self._selected_rooms[room['id']]=room
-            self._return_room_list()
+            if getattr(self, '_room_mode', 'search') == 'catalog' and self._selected_rooms:
+                # Multi-room selection belongs to the date-based search page.
+                self.type_name.set('Tất cả')
+                self._search_snapshot=(self.start.get(),self.end.get(),self.guests.get(),self.type_name.get())
+                self._room_filter_state={}
+                self._render_room_list('search', restore=True)
+            else:
+                self._return_room_list()
         single_button=solid_button(panel,'Đặt phòng ngay' if room['bookable'] else 'Hết phòng',book);single_button.pack(fill='x',pady=(12,5));single_button.configure(state='normal' if room['bookable'] and int(guests)<=room['capacity'] else 'disabled')
         if room['bookable']:solid_button(panel,'Bỏ chọn phòng' if room['id'] in self._selected_rooms else 'Thêm vào danh sách chọn',select_room,light=True).pack(fill='x')
         related=[r for r in getattr(self,'_room_records',[]) if r['id']!=room['id']];related.sort(key=lambda r:(not r['bookable'],r['type']!=room['type']))
