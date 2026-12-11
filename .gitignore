@@ -22,3 +22,5 @@ GrandStay_DB_Backup/
 *.sql
 !database/grandstay_demo_v24.sql
 !scripts/mysql_create.sql
+
+*.bak
